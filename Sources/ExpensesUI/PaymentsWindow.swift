@@ -117,6 +117,10 @@ public struct PaymentsWindow<Footer: View>: View {
               .font(.caption)
               .foregroundStyle(.secondary)
           }
+          // One card at a time, the most money first; every answer is a correction like any other.
+          if feed.apply != nil, let question = Ledger.ownQuestions(feed.pushes).first {
+            ownQuestion(question)
+          }
         }
         .listRowSeparator(.hidden)
       }
@@ -175,12 +179,24 @@ public struct PaymentsWindow<Footer: View>: View {
     return [app, time, merged].compactMap { $0 }.joined(separator: " · ")
   }
 
-  /// What "My own account" marks: a card's end ("*0000") when the details name one, else the
-  /// details themselves.
-  private func ownKey(_ push: Push) -> String {
-    let details = push.merchant ?? ""
-    if let range = details.range(of: #"\*\d{4}"#, options: .regularExpression) { return String(details[range]) }
-    return details
+  /// "Is this your own card?" for transfers to a card or another bank: counted as spending until
+  /// answered (owner, 2026-12-03), so nothing is lost while it waits.
+  private func ownQuestion(_ question: OwnQuestion) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Is this your own card or account?").font(.headline)
+      let transfers = question.count == 1 ? "1 transfer" : "\(question.count) transfers"
+      Text("\(question.details): \(transfers), \(Money.tenge(question.kzt)). Counted as spending until you answer.")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      HStack {
+        Button("Mine, not spending") { feed.apply?(.own(value: question.key)) }
+        Button("Not mine") { feed.apply?(.notOwn(value: question.key)) }
+      }
+      .buttonStyle(.bordered) // two buttons in one list row: each its own tap on the iPhone
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
   }
 
   // MARK: Corrections
@@ -220,8 +236,12 @@ public struct PaymentsWindow<Footer: View>: View {
           }
         }
       }
-      if push.transfer == true {
-        Button("My own account (not spending)") { feed.apply?(.own(value: ownKey(push))) }
+      if push.transfer == true, let key = push.ownKey {
+        if push.kind == "own" {
+          Button("Not my own account (spending)") { feed.apply?(.notOwn(value: key)) }
+        } else {
+          Button("My own account (not spending)") { feed.apply?(.own(value: key)) }
+        }
       }
       Button("Fix amount…") {
         amountText = String(Int((push.kzt ?? 0).rounded()))
@@ -267,7 +287,7 @@ public struct PaymentsWindow<Footer: View>: View {
           if push.isEdited {
             Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary).help("Corrected in the app")
           }
-          Text(push.isNotSpending ? "+" + Money.tenge(push.kzt ?? 0) : Money.tenge(push.kzt ?? 0)).monospacedDigit()
+          Text(push.isMoneyIn ? "+" + Money.tenge(push.kzt ?? 0) : Money.tenge(push.kzt ?? 0)).monospacedDigit()
             .strikethrough(push.isHidden)
             .foregroundStyle((push.kzt ?? 0) < 0 || push.kind == "income" ? .green : .primary)
         }

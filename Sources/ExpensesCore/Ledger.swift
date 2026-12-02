@@ -37,6 +37,15 @@ public struct CategoryTotal: Hashable, Sendable {
   }
 }
 
+/// Transfers to one card nobody answered for yet: "Is Halyk Bank*0001 yours?".
+public struct OwnQuestion: Hashable, Sendable {
+  public let key: String
+  /// The latest transfer's details, e.g. "На карту Halyk Bank*0001".
+  public let details: String
+  public let count: Int
+  public let kzt: Double
+}
+
 public struct Day: Hashable, Sendable {
   public let start: Date
   public let payments: [Push]
@@ -63,6 +72,17 @@ public enum Ledger {
 
   /// Rows listed greyed beside the payments: money in and own moves (never counted).
   public static func notSpending(_ pushes: [Push]) -> [Push] { pushes.filter { $0.isNotSpending && !$0.isHidden } }
+
+  /// Cards to ask about, the most money first.
+  public static func ownQuestions(_ pushes: [Push]) -> [OwnQuestion] {
+    Dictionary(grouping: pushes.filter { $0.ownQuestion == true && $0.ownKey != nil && !$0.isHidden }, by: { $0.ownKey! })
+      .map { key, transfers in
+        let latest = newestFirst(transfers).first
+        return OwnQuestion(key: key, details: latest?.merchant ?? key, count: transfers.count,
+                           kzt: transfers.reduce(0) { $0 + ($1.kzt ?? 0) })
+      }
+      .sorted { ($0.kzt, $1.key) > ($1.kzt, $0.key) }
+  }
 
   public static func inMonth(_ payments: [Push], _ month: Month, calendar: Calendar = .current) -> [Push] {
     payments.filter { $0.date.map { Month($0, calendar: calendar) == month } ?? false }

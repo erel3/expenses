@@ -24,6 +24,26 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(Ledger.inMonth(try payments(), Month(year: 2026, month: 10), calendar: calendar).map(\.kzt), [1000])
   }
 
+  func testOwnQuestionsGroupTransfersByCardMostMoneyFirst() {
+    let transfer = { (key: String, kzt: Double, time: String) in
+      Push(time: time, app: "Kaspi statement", title: "", body: "", amount: kzt, kzt: kzt, merchant: "На карту Bank\(key)")
+        .with { $0.transfer = true; $0.ownKey = key; $0.ownQuestion = true }
+    }
+    let questions = Ledger.ownQuestions([
+      transfer("*0001", 100, "2026-11-01T12:00:00+05:00"),
+      transfer("*0002", 900, "2026-11-02T12:00:00+05:00"),
+      transfer("*0001", 50, "2026-11-03T12:00:00+05:00"),
+      Push(time: "2026-11-04T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 5, kzt: 5), // no question
+    ])
+    XCTAssertEqual(questions.map(\.key), ["*0002", "*0001"])
+    XCTAssertEqual(questions.last.map { [Double($0.count), $0.kzt] }, [2, 150])
+  }
+
+  func testCorrectionsWriteWhatParseJSReads() {
+    let line = Correction.notOwn(value: "*0001").line(at: Date(timeIntervalSince1970: 0))
+    XCTAssertTrue(line.contains(#""edit":"not-own""#) && line.contains(#""value":"*0001""#), line)
+  }
+
   func testCategoriesLargestFirstWithOtherForUnknownMerchants() throws {
     let november = Ledger.inMonth(try payments(), Month(year: 2026, month: 11), calendar: calendar)
     let totals = Ledger.byCategory(november)
@@ -113,5 +133,13 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(object["edit"] as? String, "amount")
     XCTAssertEqual(object["value"] as? Double, 950)
     XCTAssertNotNil(Push.parseTime(try XCTUnwrap(object["time"] as? String)))
+  }
+}
+
+private extension Push {
+  func with(_ change: (inout Push) -> Void) -> Push {
+    var copy = self
+    change(&copy)
+    return copy
   }
 }

@@ -35,6 +35,10 @@ public struct Push: Codable, Hashable, Sendable {
   public var operation: String?
   /// A transfer to someone: "My own account" applies to these.
   public var transfer: Bool?
+  /// What an own-account answer for a transfer is about: "*0001", or the details without a card.
+  public var ownKey: String?
+  /// A transfer to a card nobody said is the owner's or not yet: asked in the window, counted meanwhile.
+  public var ownQuestion: Bool?
 
   public init(time: String, app: String, title: String, subtitle: String? = nil, body: String,
               amount: Double? = nil, currency: String? = nil, kzt: Double? = nil,
@@ -70,6 +74,8 @@ public struct Push: Codable, Hashable, Sendable {
   public var isPayment: Bool { amount != nil && kind == nil }
   /// Listed greyed, never counted: salary, other banks, own accounts and the Kaspi Deposit.
   public var isNotSpending: Bool { amount != nil && kind != nil }
+  /// Money that came in (salary, from the Deposit), shown with "+"; a move out to an own card is not.
+  public var isMoneyIn: Bool { kind == "income" || (kind == "own" && operation == "Поступление со своего счета") }
 
   /// `time` carries the phone's offset ("2026-11-20T16:19:56+05:00"); nil for an unreadable line.
   public var date: Date? { Push.parseTime(time) }
