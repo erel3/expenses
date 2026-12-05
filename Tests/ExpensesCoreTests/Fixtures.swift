@@ -23,6 +23,14 @@ enum Fixtures {
 
   static var text: String { lines.joined(separator: "\n") + "\n" }
 
+  /// Categories come from corrections only (no merchant is named in parse.js): the fixture's.
+  static let edits = [
+    #"{"edit":"category","merchant":"FACEIT","time":"2026-11-01T00:00:00+05:00","value":"subscriptions"}"#,
+    #"{"edit":"category","merchant":"WOLT","time":"2026-11-01T00:00:00+05:00","value":"food"}"#,
+    #"{"edit":"category","merchant":"ARBUZ","time":"2026-11-01T00:00:00+05:00","value":"food"}"#,
+    #"{"edit":"category","merchant":"YANDEX.GO","time":"2026-11-01T00:00:00+05:00","value":"transport"}"#,
+  ].joined(separator: "\n")
+
   /// The parse.js the app ships: the workspace's expenses-capture checkout.
   static var parseJS: URL {
     URL(filePath: #filePath)

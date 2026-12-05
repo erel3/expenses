@@ -7,7 +7,7 @@ final class LedgerTests: XCTestCase {
 
   private func payments() throws -> [Push] {
     let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
-    return Ledger.payments(try parser.reparse(Fixtures.text))
+    return Ledger.payments(try parser.reparse(Fixtures.text, edits: Fixtures.edits))
   }
 
   func testMonthTotalCountsRefundsAndForeignInTenge() throws {
@@ -136,7 +136,7 @@ final class LedgerTests: XCTestCase {
     XCTAssertTrue(pushes.first { $0.id == shop.id }?.isHidden ?? false)
     XCTAssertEqual(Set(pushes.filter { $0.merchant == "YANDEX.GO" }.map(\.category)), ["taxi"])
     XCTAssertFalse(Ledger.payments(pushes).contains { $0.id == shop.id }, "hidden is out of totals")
-    XCTAssertEqual(parser.categories(edits: edits), ["transport", "food", "subscriptions", "delivery", "taxi", "other"])
+    XCTAssertEqual(parser.categories(edits: edits), ["food", "transport", "subscriptions", "delivery", "taxi", "other"])
   }
 
   func testACorrectionLineIsWhatParseJSReads() throws {

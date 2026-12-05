@@ -211,7 +211,9 @@ public struct PaymentsWindow<Footer: View>: View {
 
   private func setCategory(_ value: String, of push: Push, everyPayment: Bool) {
     if everyPayment, let merchant = push.merchant, !merchant.isEmpty {
-      feed.apply?(.merchantCategory(merchant: merchant.uppercased(), value: value))
+      // The name as it recurs ("SPOTIFY", not "Spotify P4940B0AF8"): it covers the next invoice too.
+      let key = push.recurring.flatMap { $0.isEmpty ? nil : $0 } ?? merchant.uppercased()
+      feed.apply?(.merchantCategory(merchant: key, value: value))
     } else if let id = push.id {
       feed.apply?(.category(id: id, value: value))
     }
