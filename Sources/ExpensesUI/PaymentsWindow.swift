@@ -11,6 +11,8 @@ public final class Feed {
   public var updated: Date?
   /// The categories a correction can pick: parse.js's table, the ones corrections created, other.
   public var categories: [String]
+  /// Merchants charged on a regular interval (parse.js `subscriptions`), coming next first.
+  public var subscriptions: [Subscription] = []
   /// Saves a correction (the app appends it to its edits file and reads again); nil: read only.
   @ObservationIgnored public var apply: ((Correction) -> Void)?
 
@@ -45,7 +47,7 @@ public struct PaymentsWindow<Footer: View>: View {
     let everyPayment: Bool
   }
 
-  enum Tab { case payments, raw }
+  enum Tab { case payments, subscriptions, raw }
 
   public init(feed: Feed, now: Date = .now, calendar: Calendar = .current, @ViewBuilder footer: () -> Footer) {
     self.init(feed: feed, now: now, calendar: calendar, tab: .payments, footer: footer)
@@ -64,6 +66,7 @@ public struct PaymentsWindow<Footer: View>: View {
     VStack(spacing: 0) {
       Picker("", selection: $tab) {
         Text("Payments").tag(Tab.payments)
+        Text("Subscriptions").tag(Tab.subscriptions)
         Text("Raw pushes (\(Ledger.raw(feed.pushes).count))").tag(Tab.raw)
       }
       .pickerStyle(.segmented)
@@ -73,6 +76,7 @@ public struct PaymentsWindow<Footer: View>: View {
       Divider()
       switch tab {
       case .payments: payments
+      case .subscriptions: subscriptionsList
       case .raw: raw
       }
       Divider()
@@ -243,6 +247,13 @@ public struct PaymentsWindow<Footer: View>: View {
           Button("My own account (not spending)") { feed.apply?(.own(value: key)) }
         }
       }
+      if let key = push.recurring, !key.isEmpty {
+        if feed.subscriptions.contains(where: { $0.key == key }) {
+          Button("Not a subscription") { feed.apply?(.subscription(merchant: key, yes: false)) }
+        } else {
+          Button("A subscription") { feed.apply?(.subscription(merchant: key, yes: true)) }
+        }
+      }
       Button("Fix amount…") {
         amountText = String(Int((push.kzt ?? 0).rounded()))
         fixing = push
@@ -300,6 +311,83 @@ public struct PaymentsWindow<Footer: View>: View {
     .opacity(push.isHidden || push.isNotSpending ? 0.45 : 1)
     .contentShape(Rectangle())
     .contextMenu { corrections(push) }
+  }
+
+  // MARK: Subscriptions
+
+  /// What is charged on a regular interval: what it costs a month, what comes next, what changed
+  /// price, what seems to have stopped. Right click / long press: "Not a subscription".
+  private var subscriptionsList: some View {
+    let active = feed.subscriptions.filter { !$0.isStopped }
+    let stopped = feed.subscriptions.filter(\.isStopped)
+    return List {
+      Section {
+        HStack(alignment: .firstTextBaseline) {
+          Text("\(active.count) active").font(.title3.bold())
+          Spacer()
+          VStack(alignment: .trailing, spacing: 0) {
+            Text(Money.tenge(active.reduce(0) { $0 + $1.monthly })).font(.title.bold().monospacedDigit())
+            Text("a month").font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .listRowSeparator(.hidden)
+      }
+      if feed.subscriptions.isEmpty {
+        ContentUnavailableView("No subscriptions", systemImage: "repeat",
+                               description: Text("Merchants charged on a regular interval show here."))
+          .listRowSeparator(.hidden)
+      }
+      if !active.isEmpty {
+        Section("Coming next") { ForEach(active, id: \.key) { subscriptionRow($0) } }
+      }
+      if !stopped.isEmpty {
+        Section("Stopped? No charge when expected") { ForEach(stopped, id: \.key) { subscriptionRow($0) } }
+      }
+    }
+    .listStyle(.inset)
+  }
+
+  private func subscriptionRow(_ sub: Subscription) -> some View {
+    let next = sub.nextDate(calendar: calendar).map { Dates.day($0, now: now, calendar: calendar) } ?? sub.next
+    let last = Push.parseTime(sub.last).map { Dates.day($0, now: now, calendar: calendar) } ?? ""
+    return HStack(spacing: 10) {
+      CategoryIcon(category: (sub.category ?? "").isEmpty ? "other" : sub.category!)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(sub.merchant ?? sub.key).lineLimit(1)
+        Text(sub.isStopped ? "last \(last) · expected \(next)" : "next \(next) · \(Self.cadence(sub.interval))")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      Spacer()
+      VStack(alignment: .trailing, spacing: 2) {
+        Text(Money.tenge(sub.kzt ?? 0)).monospacedDigit()
+        if let previous = sub.previous {
+          Text("was \(Money.tenge(previous))").font(.caption.monospacedDigit()).foregroundStyle(.orange)
+        } else if sub.varies == true {
+          Text("varies").font(.caption).foregroundStyle(.secondary)
+        }
+      }
+    }
+    .padding(.vertical, 2)
+    .opacity(sub.isStopped ? 0.55 : 1)
+    .contentShape(Rectangle())
+    .contextMenu {
+      if feed.apply != nil {
+        Button("Not a subscription") { feed.apply?(.subscription(merchant: sub.key, yes: false)) }
+      }
+    }
+  }
+
+  /// "monthly", "every 2 months", "yearly", "every 45 days".
+  static func cadence(_ days: Int) -> String {
+    switch days {
+    case 25...36: "monthly"
+    case 55...70: "every 2 months"
+    case 80...100: "every 3 months"
+    case 170...200: "every 6 months"
+    case 330...400: "yearly"
+    default: "every \(days) days"
+    }
   }
 
   // MARK: Raw

@@ -21,6 +21,9 @@ public final class Parser {
   private let reparseLines: JSValue
   private let categoriesFunction: JSValue
   private let parseStatementFunction: JSValue
+  private let subscriptionsFunction: JSValue
+  /// The last reparse's result and corrections, still in JavaScript: what `subscriptions` reads.
+  private var last: (pushes: JSValue, edits: String)?
 
   public init(script: String) throws {
     guard let context = JSContext() else { throw ParserError.script("no JavaScript context") }
@@ -35,6 +38,7 @@ public final class Parser {
     self.reparseLines = function
     self.categoriesFunction = context.objectForKeyedSubscript("categories")
     self.parseStatementFunction = context.objectForKeyedSubscript("parseStatement")
+    self.subscriptionsFunction = context.objectForKeyedSubscript("subscriptions")
   }
 
   /// The parse.js `just app` copies into the bundle's Resources.
@@ -56,7 +60,21 @@ public final class Parser {
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else {
       throw ParserError.result("no JSON came back")
     }
-    return try JSONDecoder().decode([Push].self, from: data)
+    let pushes = try JSONDecoder().decode([Push].self, from: data)
+    if let result { last = (result, edits) }
+    return pushes
+  }
+
+  /// The subscriptions among the last `reparse`'s payments, coming next first; none before one.
+  public func subscriptions(now: Date = .now) throws -> [Subscription] {
+    guard let last, !subscriptionsFunction.isUndefined else { return [] }
+    var thrown: String?
+    context.exceptionHandler = { _, value in thrown = value?.toString() }
+    let result = subscriptionsFunction.call(withArguments: [last.pushes, last.edits, now])
+    let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
+    if let thrown { throw ParserError.result(thrown) }
+    guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
+    return try JSONDecoder().decode([Subscription].self, from: data)
   }
 
   /// Every category in use: parse.js's table, the ones corrections gave, then "other".

@@ -39,6 +39,9 @@ public struct Push: Codable, Hashable, Sendable {
   public var ownKey: String?
   /// A transfer to a card nobody said is the owner's or not yet: asked in the window, counted meanwhile.
   public var ownQuestion: Bool?
+  /// The merchant as its charges recur ("LINKEDIN", invoice numbers gone): what subscriptions group
+  /// by and what a subscription correction names. Spending only.
+  public var recurring: String?
 
   public init(time: String, app: String, title: String, subtitle: String? = nil, body: String,
               amount: Double? = nil, currency: String? = nil, kzt: Double? = nil,

@@ -14,6 +14,8 @@ public enum Correction: Equatable, Sendable {
   case own(value: String)
   /// The answer "not mine" (or an own account taken back): those transfers are spending.
   case notOwn(value: String)
+  /// The owner's word on a merchant's charges (`Push.recurring`): a subscription or not.
+  case subscription(merchant: String, yes: Bool)
 
   /// One JSON line, in the shape parse.js `readEdits` takes.
   public func line(at date: Date = .now) -> String {
@@ -28,6 +30,7 @@ public enum Correction: Equatable, Sendable {
     case .unhide(let id): fields.merge(["edit": "unhide", "id": id]) { $1 }
     case .own(let value): fields.merge(["edit": "own", "value": value]) { $1 }
     case .notOwn(let value): fields.merge(["edit": "not-own", "value": value]) { $1 }
+    case .subscription(let merchant, let yes): fields.merge(["edit": "subscription", "merchant": merchant, "value": yes ? "yes" : "no"]) { $1 }
     }
     let data = (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
     return String(bytes: data, encoding: .utf8) ?? ""

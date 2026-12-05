@@ -39,6 +39,19 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(questions.last.map { [Double($0.count), $0.kzt] }, [2, 150])
   }
 
+  func testSubscriptionsComeFromParseJSAfterAReparse() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    XCTAssertEqual(try parser.subscriptions(), [], "nothing before a reparse")
+    let lines = [5, 6, 7, 8].map { month in
+      #"{"time":"2026-0\#(month)-10T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 999 ₸\nMUSIC PLUS\nДоступно: 1 ₸"}"#
+    }
+    _ = try parser.reparse(lines.joined(separator: "\n"))
+    let subs = try parser.subscriptions(now: try Date("2026-08-20T12:00:00+05:00", strategy: .iso8601))
+    XCTAssertEqual(subs.map(\.key), ["MUSIC PLUS"])
+    XCTAssertEqual(subs.first?.next, "2026-09-10")
+    XCTAssertEqual(subs.first?.monthly, 1999)
+  }
+
   func testCorrectionsWriteWhatParseJSReads() {
     let line = Correction.notOwn(value: "*0001").line(at: Date(timeIntervalSince1970: 0))
     XCTAssertTrue(line.contains(#""edit":"not-own""#) && line.contains(#""value":"*0001""#), line)

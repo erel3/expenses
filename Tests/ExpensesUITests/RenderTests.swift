@@ -106,6 +106,17 @@ final class RenderTests: XCTestCase {
     let asking = Feed(pushes: Self.pushes + [card], updated: Self.now)
     asking.apply = { _ in }
     try renderWindow(PaymentsWindow(feed: asking, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-own-question")
+    let subscribed = Feed(pushes: Self.pushes, updated: Self.now)
+    subscribed.subscriptions = [
+      Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", category: "subscriptions", kzt: 2499, amount: 2499, currency: "₸",
+                   previous: 1999, bills: 14, last: "2026-11-05T12:00:00+05:00", next: "2026-12-05", interval: 30),
+      Subscription(key: "CLOUD", merchant: "CLOUD", category: "subscriptions", kzt: 57778, amount: 125.74, currency: "$",
+                   varies: true, bills: 12, last: "2026-11-02T12:00:00+05:00", next: "2026-12-02", interval: 31),
+      Subscription(key: "OLD STREAM", merchant: "OLD STREAM", category: "subscriptions", kzt: 2341, bills: 33,
+                   last: "2026-08-15T12:00:00+05:00", next: "2026-09-15", interval: 31, stopped: true),
+    ]
+    try renderWindow(PaymentsWindow(feed: subscribed, now: Self.now, calendar: Self.calendar, tab: .subscriptions) { EmptyView() },
+                     name: "window-subscriptions")
     let empty = Feed(problem: "No payments.json in iCloud Drive → Shortcuts yet")
     try renderWindow(PaymentsWindow(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }

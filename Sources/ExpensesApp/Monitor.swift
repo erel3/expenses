@@ -106,6 +106,7 @@ final class Monitor {
       lastLoaded = loaded
       feed.pushes = pushes
       feed.categories = parser.categories(edits: loaded.edits)
+      feed.subscriptions = (try? parser.subscriptions()) ?? []
       feed.problem = nil
       handToWidget(pushes)
     } catch {
