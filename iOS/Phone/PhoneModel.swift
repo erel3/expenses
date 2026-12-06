@@ -17,6 +17,9 @@ final class PhoneModel {
   private(set) var needsFolder: Bool
   @ObservationIgnored private let parser: Result<Parser, Error> = Result { try Parser() }
   @ObservationIgnored private var lastLoaded: Loaded?
+  /// The last read's notification update: the Refresh action waits for it, or iOS may suspend the
+  /// app before the reminders are scheduled.
+  @ObservationIgnored private(set) var notifying: Task<Void, Never>?
 
   private init() {
     needsFolder = FolderAccess.folder() == nil
@@ -137,7 +140,7 @@ final class PhoneModel {
   /// depends on the day, not only on the files.
   private func notify() {
     let subscriptions = feed.subscriptions
-    Task { await SubscriptionNotifier.update(subscriptions) }
+    notifying = Task { await SubscriptionNotifier.update(subscriptions) }
   }
 }
 

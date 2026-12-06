@@ -83,7 +83,8 @@ struct RootView: View {
 }
 
 /// What the shortcuts run after writing a line, so the widget shows a payment seconds later
-/// without the app being opened. Runs in the background.
+/// without the app being opened. Runs in the background; also how subscription reminders stay
+/// current when the app is never opened (every bank push runs it).
 struct RefreshExpensesIntent: AppIntent {
   static let title: LocalizedStringResource = "Refresh Expenses"
   static let description = IntentDescription("Reads the payments again and updates the Expenses widget.")
@@ -92,6 +93,7 @@ struct RefreshExpensesIntent: AppIntent {
   @MainActor
   func perform() async throws -> some IntentResult {
     PhoneModel.shared.read()
+    await PhoneModel.shared.notifying?.value
     return .result()
   }
 }
