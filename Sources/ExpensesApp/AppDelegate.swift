@@ -89,6 +89,7 @@ struct SettingsMenu: View {
   @State private var openAtLogin = SMAppService.mainApp.status == .enabled
   @State private var checksForUpdates = Updater.shared.checksAutomatically
   @State private var notifies = SubscriptionNotifier.enabled
+  @AppStorage(RawPushes.key) private var showRaw = false
   @State private var error: String?
 
   var body: some View {
@@ -102,6 +103,7 @@ struct SettingsMenu: View {
           SubscriptionNotifier.enabled = $0
           notifies = $0
         }))
+        Toggle("Show Raw Pushes", isOn: $showRaw)
         Divider()
         Toggle("Check for Updates Automatically", isOn: Binding(get: { checksForUpdates }, set: {
           Updater.shared.checksAutomatically = $0

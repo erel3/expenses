@@ -13,6 +13,8 @@ public final class Feed {
   public var categories: [String]
   /// Merchants charged on a regular interval (parse.js `subscriptions`), coming next first.
   public var subscriptions: [Subscription] = []
+  /// Every push as captured, newest first (parse.js `captured`): the Raw list.
+  public var captured: [Push] = []
   /// Saves a correction (the app appends it to its edits file and reads again); nil: read only.
   @ObservationIgnored public var apply: ((Correction) -> Void)?
 
@@ -35,6 +37,8 @@ public struct PaymentsWindow<Footer: View>: View {
   @State private var category: String?
   @State private var tab: Tab
   @State private var showHidden = false
+  /// The Raw pushes tab, off unless turned on in the menu (gear on the Mac, ⋯ on the iPhone).
+  @AppStorage(RawPushes.key) private var showRaw = false
   /// The subscription whose payments are open.
   @State private var history: Subscription?
   /// The payment (and scope) a new category is being typed for.
@@ -69,12 +73,15 @@ public struct PaymentsWindow<Footer: View>: View {
       Picker("", selection: $tab) {
         Text("Payments").tag(Tab.payments)
         Text("Subscriptions").tag(Tab.subscriptions)
-        Text("Raw pushes (\(Ledger.raw(feed.pushes).count))").tag(Tab.raw)
+        if showRaw || tab == .raw {
+          Text("Raw pushes (\(RawPushes.unused(feed).count) not used)").tag(Tab.raw)
+        }
       }
       .pickerStyle(.segmented)
       .labelsHidden()
       .fixedSize()
       .padding(.vertical, 10)
+      .onChange(of: showRaw) { _, on in if !on, tab == .raw { tab = .payments } }
       Divider()
       switch tab {
       case .payments: payments
@@ -388,28 +395,38 @@ public struct PaymentsWindow<Footer: View>: View {
 
   // MARK: Raw
 
+  /// Every captured push, newest first, marked by what became of it: used (a payment, a greyed
+  /// row, folded into a statement row), not used (no parser for it, a repeat, not in the
+  /// statement), hidden.
   private var raw: some View {
-    let pushes = Ledger.newestFirst(Ledger.raw(feed.pushes))
+    let uses = Ledger.uses(feed.pushes)
     return Group {
-      if pushes.isEmpty {
-        ContentUnavailableView("No raw pushes", systemImage: "tray",
-                               description: Text("Every push so far was understood as a payment."))
+      if feed.captured.isEmpty {
+        ContentUnavailableView("No pushes yet", systemImage: "tray",
+                               description: Text("Every push the shortcut captures shows here."))
       } else {
-        List(pushes, id: \.self) { push in
-          VStack(alignment: .leading, spacing: 3) {
-            Text([push.app, push.date.map { Dates.day($0, now: now, calendar: calendar) + " " + Dates.time($0, calendar: calendar) }]
-              .compactMap { $0 }.joined(separator: " · "))
-              .font(.caption).foregroundStyle(.secondary)
-            Text(push.title).bold()
-            Text(push.body).foregroundStyle(.secondary).lineLimit(4)
+        List(feed.captured, id: \.self) { push in
+          let use = push.id.flatMap { uses[$0] }
+          HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+              Text([push.app, push.date.map { Dates.day($0, now: now, calendar: calendar) + " " + Dates.time($0, calendar: calendar) }]
+                .compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+              Text(push.title).bold()
+              Text(push.body).foregroundStyle(.secondary).lineLimit(4)
+            }
+            .textSelection(.enabled)
+            Spacer(minLength: 4)
+            RawPushes.mark(use ?? .unused).font(.caption).labelStyle(.titleAndIcon).fixedSize()
           }
-          .textSelection(.enabled)
           .padding(.vertical, 2)
-          // Ads, failed attempts, a broken test entry: hidden from this list (undo: none needed,
-          // they never count anyway; the line itself stays in the file).
+          .opacity(use == .hidden ? 0.45 : 1)
+          // Ads, failed attempts, a broken test entry: hidden (the line itself stays in the file).
+          // Only what reparse listed can be: a repeat or a push the statement replaced is not there.
           .contextMenu {
             if feed.apply != nil, let id = push.id {
-              Button("Hide", role: .destructive) { feed.apply?(.hide(id: id)) }
+              if use == .unused { Button("Hide", role: .destructive) { feed.apply?(.hide(id: id)) } }
+              if use == .hidden { Button("Unhide") { feed.apply?(.unhide(id: id)) } }
             }
           }
         }
@@ -609,5 +626,25 @@ struct SubscriptionHistory: View {
     #if os(macOS)
     .frame(minWidth: 420, idealWidth: 420, minHeight: 480, idealHeight: 480)
     #endif
+  }
+}
+
+/// The Raw pushes tab: its menu switch and its marks.
+public enum RawPushes {
+  /// The UserDefaults key of the "Show Raw Pushes" switch.
+  public static let key = "showRawPushes"
+
+  /// Captured pushes nothing came of (hidden ones left out): what the tab counts.
+  @MainActor static func unused(_ feed: Feed) -> [Push] {
+    let uses = Ledger.uses(feed.pushes)
+    return feed.captured.filter { push in push.id.flatMap { uses[$0] } ?? .unused == .unused }
+  }
+
+  @ViewBuilder static func mark(_ use: Ledger.Use) -> some View {
+    switch use {
+    case .used: Label("used", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+    case .unused: Label("not used", systemImage: "circle.dashed").foregroundStyle(.orange)
+    case .hidden: Label("hidden", systemImage: "eye.slash").foregroundStyle(.secondary)
+    }
   }
 }

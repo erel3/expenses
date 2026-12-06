@@ -102,7 +102,14 @@ final class RenderTests: XCTestCase {
   func testWindowRenders() throws {
     let feed = Feed(pushes: Self.pushes, updated: Self.now)
     try renderWindow(PaymentsWindow(feed: feed, now: Self.now, calendar: Self.calendar) { Text("Open at login") }, name: "window")
-    try renderWindow(PaymentsWindow(feed: feed, now: Self.now, calendar: Self.calendar, tab: .raw) { EmptyView() }, name: "window-raw")
+    let captured = Feed(pushes: Self.pushes.enumerated().map { index, push in
+      var push = push
+      push.id = "p\(index)"
+      if index == 3 { push.hidden = true }
+      return push
+    }, updated: Self.now)
+    captured.captured = Ledger.newestFirst(captured.pushes) + [Self.payment("2026-11-25T12:00:00+05:00", "REPEAT", "", 1)]
+    try renderWindow(PaymentsWindow(feed: captured, now: Self.now, calendar: Self.calendar, tab: .raw) { EmptyView() }, name: "window-raw")
     var card = Push(time: "2026-11-20T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 9000,
                     currency: "₸", kzt: 9000, merchant: "На карту Halyk Bank*0001", category: "transfers", id: "q1")
     card.transfer = true

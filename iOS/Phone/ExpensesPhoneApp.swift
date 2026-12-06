@@ -25,6 +25,7 @@ struct RootView: View {
   @State private var importing = false
   @State private var imported: String?
   @State private var notifies = SubscriptionNotifier.enabled
+  @AppStorage(RawPushes.key) private var showRaw = false
   @Environment(\.openURL) private var openURL
 
   var body: some View {
@@ -51,6 +52,7 @@ struct RootView: View {
                 SubscriptionNotifier.enabled = $0
                 notifies = $0
               }))
+              Toggle("Show raw pushes", isOn: $showRaw)
               Button("Choose another folder") { picking = true }
             } label: {
               Image(systemName: "ellipsis.circle")

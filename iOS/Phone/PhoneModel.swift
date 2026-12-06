@@ -113,6 +113,7 @@ final class PhoneModel {
         feed.pushes = try parser.reparse(loaded.data, edits: loaded.edits)
         feed.categories = parser.categories(edits: loaded.edits)
         feed.subscriptions = (try? parser.subscriptions()) ?? []
+        feed.captured = (try? parser.captured(loaded.data)) ?? []
         lastLoaded = loaded
       }
       feed.problem = nil

@@ -140,5 +140,9 @@ ios-install:
 
 # Simulator build, unsigned: checks the iPhone target compiles without a certificate
 ios-check: ios-project
-  xcodebuild -project iOS/Expenses.xcodeproj -scheme ExpensesPhone -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath .build/ios CODE_SIGNING_ALLOWED=NO build | tail -1
+  #!/usr/bin/env bash
+  # Compiles for a device without signing: no simulator runtime needed (none is installed, and the
+  # simulator destination used to build nothing while printing nothing). Fails when the build fails.
+  set -euo pipefail
+  xcodebuild -project iOS/Expenses.xcodeproj -scheme ExpensesPhone -destination 'generic/platform=iOS' \
+    -derivedDataPath .build/ios-check CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"

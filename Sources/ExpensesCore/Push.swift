@@ -42,6 +42,8 @@ public struct Push: Codable, Hashable, Sendable {
   /// The merchant as its charges recur ("LINKEDIN", invoice numbers gone): what subscriptions group
   /// by and what a subscription correction names. Spending only.
   public var recurring: String?
+  /// A statement row's folded pushes and typed entries, by their ids.
+  public var aliases: [String]?
 
   public init(time: String, app: String, title: String, subtitle: String? = nil, body: String,
               amount: Double? = nil, currency: String? = nil, kzt: Double? = nil,

@@ -22,6 +22,7 @@ public final class Parser {
   private let categoriesFunction: JSValue
   private let parseStatementFunction: JSValue
   private let subscriptionsFunction: JSValue
+  private let capturedFunction: JSValue
   /// The last reparse's result and corrections, still in JavaScript: what `subscriptions` reads.
   private var last: (pushes: JSValue, edits: String)?
 
@@ -39,6 +40,7 @@ public final class Parser {
     self.categoriesFunction = context.objectForKeyedSubscript("categories")
     self.parseStatementFunction = context.objectForKeyedSubscript("parseStatement")
     self.subscriptionsFunction = context.objectForKeyedSubscript("subscriptions")
+    self.capturedFunction = context.objectForKeyedSubscript("captured")
   }
 
   /// The parse.js `just app` copies into the bundle's Resources.
@@ -63,6 +65,17 @@ public final class Parser {
     let pushes = try JSONDecoder().decode([Push].self, from: data)
     if let result { last = (result, edits) }
     return pushes
+  }
+
+  /// Every push as captured, once, newest first, with the ids `reparse` gives: the Raw list.
+  public func captured(_ text: String) throws -> [Push] {
+    var thrown: String?
+    context.exceptionHandler = { _, value in thrown = value?.toString() }
+    let result = capturedFunction.call(withArguments: [text])
+    let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
+    if let thrown { throw ParserError.result(thrown) }
+    guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
+    return try JSONDecoder().decode([Push].self, from: data)
   }
 
   /// The subscriptions among the last `reparse`'s payments, coming next first; none before one.

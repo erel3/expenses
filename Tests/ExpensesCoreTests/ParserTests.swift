@@ -18,7 +18,11 @@ final class ParserTests: XCTestCase {
     XCTAssertEqual(payments[3].amount, 95.88)
     XCTAssertEqual(payments[3].currency, "$")
     XCTAssertEqual(payments[6].shownCategory, "other")
-    XCTAssertEqual(Ledger.raw(pushes).map(\.title), ["Presale is live", "Кешбэк за покупку"])
+    let uses = Ledger.uses(pushes)
+    let captured = try parser().captured(Fixtures.text)
+    XCTAssertEqual(captured.count, 10, "every line but the probe, the repeat included")
+    XCTAssertEqual(captured.filter { $0.id.flatMap { uses[$0] } != .used }.map(\.title),
+                   ["Кешбэк за покупку", "Списана сумма за заказ Arbuz.kz", "Presale is live"], "no parser for them, or a repeat")
   }
 
   func testAnUnreadableLineIsARawPushNotAFailure() throws {

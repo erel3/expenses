@@ -60,10 +60,6 @@ public enum Ledger {
     pushes.filter { $0.isPayment && (includingHidden || !$0.isHidden) }
   }
 
-  /// Pushes no parser understood. Statement rows that are no spending (money in, own transfers) are
-  /// understood, so they are not raw.
-  public static func raw(_ pushes: [Push]) -> [Push] { pushes.filter { !$0.isPayment && !$0.isHidden && $0.kind == nil } }
-
   /// Hidden payments never count, even when listed.
   /// Hidden payments and greyed rows (salary, own moves) never count, even when listed.
   public static func total(_ payments: [Push]) -> Double {
@@ -105,6 +101,21 @@ public enum Ledger {
     return Dictionary(grouping: dated) { calendar.startOfDay(for: $0.1) }
       .map { Day(start: $0.key, payments: $0.value.sorted { $0.1 > $1.1 }.map(\.0)) }
       .sorted { $0.start > $1.start }
+  }
+
+  /// What reparse made of a captured push: counted or listed (a payment, a refund, a greyed row,
+  /// folded into a statement row), hidden by a correction, or nothing (no parser for it, a
+  /// repeat, a push the statement did not list).
+  public enum Use: Sendable { case used, unused, hidden }
+
+  /// By push id, from a reparse's result; an id missing here was not used.
+  public static func uses(_ pushes: [Push]) -> [String: Use] {
+    var out: [String: Use] = [:]
+    for push in pushes {
+      let use: Use = push.isHidden ? .hidden : push.isPayment || push.kind != nil ? .used : .unused
+      for id in [push.id].compactMap({ $0 }) + (push.aliases ?? []) { out[id] = use }
+    }
+    return out
   }
 
   /// Every counted payment of a subscription (`recurring` = its key), newest first.
