@@ -20,10 +20,21 @@ public enum SubscriptionAlerts {
   }
 
   public struct Alert: Equatable, Sendable {
-    public var key: String
+    /// The notification's id: "new:", "price:", "missing:" or "renew:" + the subscription's key.
+    /// The same id again replaces the one before instead of piling up.
+    public var id: String
     public var title: String
     public var body: String
   }
+
+  /// A day-before reminder still ahead.
+  public struct Reminder: Equatable, Sendable {
+    public var alert: Alert
+    public var at: DateComponents
+  }
+
+  /// Ids that speak of one charge: the reminder before it and the alert when it is late.
+  static let chargeKinds = ["renew:", "missing:"]
 
   /// A charge this many days past its expected day counts as missing (`stopped` comes at 7).
   public static let missingAfter = 3
@@ -39,15 +50,16 @@ public enum SubscriptionAlerts {
       var record = Seen(kzt: sub.kzt, missingTold: before?.missingTold)
       let name = sub.merchant ?? sub.key
       if seen != nil, !sub.isStopped {
-        if before == nil {
-          alerts.append(Alert(key: sub.key, title: "New subscription: \(name)",
+        // A subscription the owner just marked one is no news to them.
+        if before == nil, sub.confirmed != true {
+          alerts.append(Alert(id: "new:" + sub.key, title: "New subscription: \(name)",
                               body: "\(price(sub)) \(sub.cadence), next \(day(sub.next))"))
         } else if let was = sub.previous, sub.varies != true, let old = before?.kzt, let kzt = sub.kzt, old != kzt {
-          alerts.append(Alert(key: sub.key, title: "\(name) changed its price",
+          alerts.append(Alert(id: "price:" + sub.key, title: "\(name) changed its price",
                               body: "Now \(Money.tenge(kzt)), was \(Money.tenge(was))"))
         }
         if shift(sub.next, by: missingAfter) < today, before?.missingTold != sub.next {
-          alerts.append(Alert(key: sub.key, title: "\(name): no charge yet",
+          alerts.append(Alert(id: "missing:" + sub.key, title: "\(name): no charge yet",
                               body: "Expected \(day(sub.next))."))
           record.missingTold = sub.next
         }
@@ -59,7 +71,7 @@ public enum SubscriptionAlerts {
 
   /// The day-before reminder's text: "Spotify 2 250 ₸ tomorrow".
   public static func reminder(_ sub: Subscription) -> Alert {
-    Alert(key: sub.key, title: "\(sub.merchant ?? sub.key) tomorrow", body: "\(price(sub)), \(sub.cadence)")
+    Alert(id: "renew:" + sub.key, title: "\(sub.merchant ?? sub.key) tomorrow", body: "\(price(sub)), \(sub.cadence)")
   }
 
   /// When the reminder fires: 10:00 the day before the expected charge.
@@ -69,6 +81,33 @@ public enum SubscriptionAlerts {
     var parts = calendar.dateComponents([.year, .month, .day], from: before)
     parts.hour = 10
     return parts
+  }
+
+  /// Every reminder still ahead, by id: the whole set is rebuilt on each read, so a charge that
+  /// came early (its next one moved on), a changed price, a subscription marked "not one" or
+  /// stopped all correct themselves.
+  public static func reminders(_ subscriptions: [Subscription], now: Date, calendar: Calendar = .current) -> [String: Reminder] {
+    var out: [String: Reminder] = [:]
+    for sub in subscriptions where !sub.isStopped {
+      guard let at = reminderDate(sub, calendar: calendar), let fires = calendar.date(from: at), fires > now else { continue }
+      let alert = reminder(sub)
+      out[alert.id] = Reminder(alert: alert, at: at)
+    }
+    return out
+  }
+
+  /// Shown notifications about a charge that is settled: its subscription's next reminder is
+  /// already ahead (the charge came, early or late), or the subscription is gone or stopped. A
+  /// "Spotify tomorrow" left in Notification Center after Spotify charged goes.
+  public static func outdated(delivered: [String], _ subscriptions: [Subscription], now: Date,
+                              calendar: Calendar = .current) -> [String] {
+    let ahead = reminders(subscriptions, now: now, calendar: calendar)
+    let live = Set(subscriptions.filter { !$0.isStopped }.map(\.key))
+    return delivered.filter { id in
+      guard let kind = chargeKinds.first(where: { id.hasPrefix($0) }) else { return false }
+      let key = String(id.dropFirst(kind.count))
+      return !live.contains(key) || ahead["renew:" + key] != nil
+    }
   }
 
   static func price(_ sub: Subscription) -> String {
@@ -136,18 +175,31 @@ public enum SubscriptionNotifier {
     set {
       UserDefaults.standard.set(newValue, forKey: enabledKey)
       if !newValue { UserDefaults.standard.removeObject(forKey: seenKey) }
-      Task { newValue ? await update(latest) : await clearReminders() }
+      Task { await update(latest) }  // queued: on, or off (clears), after any update in flight
     }
   }
 
   /// The list the last read found: what turning notifications on schedules at once.
   private static var latest: [Subscription] = []
   private static let presenter = Presenter()
+  /// Updates run one after another: reads overlap (file change, timer, wake, the Refresh action),
+  /// and two at once would both post the same alert or leave an older list's reminders behind.
+  private static var queue: Task<Void, Never>?
 
   /// Run after every read. Asks for permission the first time; no permission, nothing happens.
   public static func update(_ subscriptions: [Subscription], now: Date = .now) async {
     latest = subscriptions
-    guard enabled else { return }
+    let previous = queue
+    let task = Task {
+      await previous?.value
+      await run(subscriptions, now: now)
+    }
+    queue = task
+    await task.value
+  }
+
+  private static func run(_ subscriptions: [Subscription], now: Date) async {
+    guard enabled else { return await clearReminders() }
     let center = UNUserNotificationCenter.current()
     center.delegate = presenter
     guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
@@ -155,23 +207,27 @@ public enum SubscriptionNotifier {
       .flatMap { try? JSONDecoder().decode([String: SubscriptionAlerts.Seen].self, from: $0) }
     let result = SubscriptionAlerts.events(subscriptions, seen: seen, today: SubscriptionAlerts.today(now))
     UserDefaults.standard.set(try? JSONEncoder().encode(result.seen), forKey: seenKey)
+    let delivered = await center.deliveredNotifications().map(\.request.identifier)
+    center.removeDeliveredNotifications(withIdentifiers: SubscriptionAlerts.outdated(delivered: delivered, subscriptions, now: now))
     for alert in result.alerts {
-      try? await center.add(request(id: "event:\(alert.key):\(alert.title)", alert, at: nil))
+      try? await center.add(request(alert, at: nil))
     }
-    await clearReminders()
-    for sub in subscriptions where !sub.isStopped {
-      guard let date = SubscriptionAlerts.reminderDate(sub),
-            let fires = Calendar.current.date(from: date), fires > now else { continue }
-      try? await center.add(request(id: reminderPrefix + sub.key, SubscriptionAlerts.reminder(sub), at: date))
+    // Pending reminders no longer wanted go; the rest are added again, which replaces each one by
+    // its id (new price, new day) without a moment with none.
+    let reminders = SubscriptionAlerts.reminders(subscriptions, now: now)
+    let pending = await center.pendingNotificationRequests().map(\.identifier)
+    center.removePendingNotificationRequests(withIdentifiers: pending.filter { $0.hasPrefix(reminderPrefix) && reminders[$0] == nil })
+    for reminder in reminders.values {
+      try? await center.add(request(reminder.alert, at: reminder.at))
     }
   }
 
-  private static func request(id: String, _ alert: SubscriptionAlerts.Alert, at date: DateComponents?) -> UNNotificationRequest {
+  private static func request(_ alert: SubscriptionAlerts.Alert, at date: DateComponents?) -> UNNotificationRequest {
     let content = UNMutableNotificationContent()
     content.title = alert.title
     content.body = alert.body
     content.sound = .default
-    return UNNotificationRequest(identifier: id, content: content,
+    return UNNotificationRequest(identifier: alert.id, content: content,
                                  trigger: date.map { UNCalendarNotificationTrigger(dateMatching: $0, repeats: false) })
   }
 

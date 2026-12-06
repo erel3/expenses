@@ -52,4 +52,33 @@ final class SubscriptionAlertsTests: XCTestCase {
     XCTAssertEqual(SubscriptionAlerts.reminder(Self.sub("CLOUD", kzt: 57778, next: "2026-12-01", varies: true)).body,
                    "about 57 778 ₸, monthly")
   }
+
+  func testMarkedByTheOwnerIsNoNews() {
+    var sub = Self.sub("MUSIC", kzt: 2499, next: "2026-12-15")
+    sub.confirmed = true
+    XCTAssertEqual(SubscriptionAlerts.events([sub], seen: [:], today: "2026-12-07").alerts, [])
+  }
+
+  func testRemindersRebuiltFromTheList() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Almaty")!
+    let now = Push.parseTime("2026-12-07T12:00:00+05:00")!
+    let subs = [Self.sub("MUSIC", kzt: 2499, next: "2026-12-15"),
+                Self.sub("TODAY", kzt: 990, next: "2026-12-08"),  // its 10:00 reminder was this morning
+                Self.sub("GONE", kzt: 1, next: "2026-11-01", stopped: true)]
+    XCTAssertEqual(Set(SubscriptionAlerts.reminders(subs, now: now, calendar: calendar).keys), ["renew:MUSIC"])
+  }
+
+  func testSettledNotificationsGo() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Almaty")!
+    let now = Push.parseTime("2026-12-07T12:00:00+05:00")!
+    // MUSIC charged (early): next moved to January. WAIT: its reminder fired, the charge is due
+    // tomorrow. LATE: told it is late, still nothing. OLD: marked not a subscription.
+    let subs = [Self.sub("MUSIC", kzt: 2499, next: "2027-01-06"), Self.sub("WAIT", kzt: 990, next: "2026-12-08"),
+                Self.sub("LATE", kzt: 500, next: "2026-12-01")]
+    let delivered = ["renew:MUSIC", "missing:MUSIC", "renew:WAIT", "missing:LATE", "renew:OLD", "price:MUSIC", "new:WAIT"]
+    XCTAssertEqual(SubscriptionAlerts.outdated(delivered: delivered, subs, now: now, calendar: calendar),
+                   ["renew:MUSIC", "missing:MUSIC", "renew:OLD"])
+  }
 }
