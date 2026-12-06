@@ -48,7 +48,7 @@ public enum SubscriptionAlerts {
         }
         if shift(sub.next, by: missingAfter) < today, before?.missingTold != sub.next {
           alerts.append(Alert(key: sub.key, title: "\(name): no charge yet",
-                              body: "Expected \(day(sub.next)). Paid by QR? It shows after the next statement."))
+                              body: "Expected \(day(sub.next))."))
           record.missingTold = sub.next
         }
       }
