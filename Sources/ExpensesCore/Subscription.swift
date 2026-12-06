@@ -1,7 +1,7 @@
 import Foundation
 
 /// A merchant charged on a regular interval, as parse.js `subscriptions` finds it from the payments.
-public struct Subscription: Codable, Hashable, Sendable {
+public struct Subscription: Codable, Hashable, Sendable, Identifiable {
   /// The merchant as its charges recur ("YANDEX.PLUS"): what a subscription correction names.
   public var key: String
   public var merchant: String?
@@ -43,6 +43,8 @@ public struct Subscription: Codable, Hashable, Sendable {
     self.stopped = stopped
     self.confirmed = confirmed
   }
+
+  public var id: String { key }
 
   public var isStopped: Bool { stopped == true }
 

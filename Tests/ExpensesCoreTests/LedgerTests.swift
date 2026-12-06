@@ -155,4 +155,31 @@ private extension Push {
     change(&copy)
     return copy
   }
+
+  func testSubscriptionHistoryAndNextCharge() throws {
+    func charge(_ time: String, _ kzt: Double, hidden: Bool = false) -> Push {
+      var push = Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: kzt, currency: "₸", kzt: kzt,
+                      merchant: "Music Plus", category: "subscriptions")
+      push.recurring = "MUSIC PLUS"
+      push.hidden = hidden ? true : nil
+      return push
+    }
+    let pushes = [charge("2026-10-05T12:00:00+05:00", 1999), charge("2026-11-05T12:00:00+05:00", 2499),
+                  charge("2026-11-06T12:00:00+05:00", 2499, hidden: true)]
+    XCTAssertEqual(Ledger.history(pushes, of: "MUSIC PLUS").map(\.kzt), [2499, 1999], "newest first, hidden left out")
+
+    let soon = Subscription(key: "A", bills: 3, last: "", next: "2026-12-10", interval: 30)
+    let later = Subscription(key: "B", bills: 3, last: "", next: "2026-12-20", interval: 30)
+    let gone = Subscription(key: "C", bills: 3, last: "", next: "2026-11-01", interval: 30, stopped: true)
+    let snapshot = Snapshot(pushes: [], subscriptions: [later, soon, gone])
+    XCTAssertEqual(snapshot.subscriptions.map(\.key), ["B", "A"], "stopped ones are not handed over")
+    XCTAssertEqual(snapshot.nextCharge(today: "2026-12-07")?.key, "A")
+    XCTAssertEqual(snapshot.nextCharge(today: "2026-12-11")?.key, "B")
+    XCTAssertNil(snapshot.nextCharge(today: "2026-12-21"))
+
+    let old = Data(#"{"payments":[],"updated":"2026-12-01T00:00:00Z"}"#.utf8)
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    XCTAssertEqual(try decoder.decode(Snapshot.self, from: old).subscriptions, [], "a snapshot from before still reads")
+  }
 }

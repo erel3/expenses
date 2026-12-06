@@ -1,0 +1,55 @@
+import ExpensesCore
+@testable import ExpensesUI
+import XCTest
+
+final class SubscriptionAlertsTests: XCTestCase {
+  static func sub(_ key: String, kzt: Double, previous: Double? = nil, next: String, varies: Bool? = nil,
+                  stopped: Bool? = nil) -> Subscription {
+    Subscription(key: key, merchant: key, kzt: kzt, previous: previous, varies: varies, bills: 5,
+                 last: "2026-11-15T12:00:00+05:00", next: next, interval: 30, stopped: stopped)
+  }
+
+  func testFirstRunOnlyRemembers() {
+    let result = SubscriptionAlerts.events([Self.sub("MUSIC", kzt: 2499, next: "2026-11-01")], seen: nil, today: "2026-12-07")
+    XCTAssertEqual(result.alerts, [], "turning notifications on never floods, an overdue charge included")
+    XCTAssertEqual(result.seen["MUSIC"]?.kzt, 2499)
+  }
+
+  func testNewSubscription() {
+    let result = SubscriptionAlerts.events([Self.sub("MUSIC", kzt: 2499, next: "2026-12-15")], seen: [:], today: "2026-12-07")
+    XCTAssertEqual(result.alerts.map(\.title), ["New subscription: MUSIC"])
+    XCTAssertEqual(result.alerts.first?.body, "2 499 ₸ monthly, next 15 Dec")
+  }
+
+  func testPriceChangeOnlyWhenTheBillChanged() {
+    let seen = ["MUSIC": SubscriptionAlerts.Seen(kzt: 1999)]
+    let changed = SubscriptionAlerts.events([Self.sub("MUSIC", kzt: 2499, previous: 1999, next: "2026-12-15")], seen: seen, today: "2026-12-07")
+    XCTAssertEqual(changed.alerts.map(\.body), ["Now 2 499 ₸, was 1 999 ₸"])
+    let again = SubscriptionAlerts.events([Self.sub("MUSIC", kzt: 2499, previous: 1999, next: "2026-12-15")], seen: changed.seen, today: "2026-12-08")
+    XCTAssertEqual(again.alerts, [], "told once")
+    let usage = SubscriptionAlerts.events([Self.sub("CLOUD", kzt: 60000, next: "2026-12-15", varies: true)],
+                                          seen: ["CLOUD": .init(kzt: 50000)], today: "2026-12-07")
+    XCTAssertEqual(usage.alerts, [], "priced by use: no price to change")
+  }
+
+  func testMissingChargeOncePerExpectedDay() {
+    let late = Self.sub("MUSIC", kzt: 2499, next: "2026-12-03")
+    XCTAssertEqual(SubscriptionAlerts.events([late], seen: ["MUSIC": .init(kzt: 2499)], today: "2026-12-06").alerts, [],
+                   "3 days late is still on time")
+    let told = SubscriptionAlerts.events([late], seen: ["MUSIC": .init(kzt: 2499)], today: "2026-12-07")
+    XCTAssertEqual(told.alerts.map(\.title), ["MUSIC: no charge yet"])
+    XCTAssertEqual(SubscriptionAlerts.events([late], seen: told.seen, today: "2026-12-08").alerts, [])
+    let stopped = Self.sub("MUSIC", kzt: 2499, next: "2026-11-01", stopped: true)
+    XCTAssertEqual(SubscriptionAlerts.events([stopped], seen: [:], today: "2026-12-07").alerts, [], "stopped ones stay quiet")
+  }
+
+  func testReminderTheDayBeforeAtTen() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Almaty")!
+    let sub = Self.sub("MUSIC", kzt: 2499, next: "2026-12-01")
+    XCTAssertEqual(SubscriptionAlerts.reminderDate(sub, calendar: calendar), DateComponents(year: 2026, month: 11, day: 30, hour: 10))
+    XCTAssertEqual(SubscriptionAlerts.reminder(sub).title, "MUSIC tomorrow")
+    XCTAssertEqual(SubscriptionAlerts.reminder(Self.sub("CLOUD", kzt: 57778, next: "2026-12-01", varies: true)).body,
+                   "about 57 778 ₸, monthly")
+  }
+}

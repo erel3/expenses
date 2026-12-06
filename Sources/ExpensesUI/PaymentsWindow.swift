@@ -35,6 +35,8 @@ public struct PaymentsWindow<Footer: View>: View {
   @State private var category: String?
   @State private var tab: Tab
   @State private var showHidden = false
+  /// The subscription whose payments are open.
+  @State private var history: Subscription?
   /// The payment (and scope) a new category is being typed for.
   @State private var naming: Naming?
   @State private var newCategory = ""
@@ -347,6 +349,9 @@ public struct PaymentsWindow<Footer: View>: View {
       }
     }
     .listStyle(.inset)
+    .sheet(item: $history) { sub in
+      SubscriptionHistory(sub: sub, payments: Ledger.history(feed.pushes, of: sub.key), now: now, calendar: calendar)
+    }
   }
 
   private func subscriptionRow(_ sub: Subscription) -> some View {
@@ -356,7 +361,7 @@ public struct PaymentsWindow<Footer: View>: View {
       CategoryIcon(category: (sub.category ?? "").isEmpty ? "other" : sub.category!)
       VStack(alignment: .leading, spacing: 2) {
         Text(sub.merchant ?? sub.key).lineLimit(1)
-        Text(sub.isStopped ? "last \(last) · expected \(next)" : "next \(next) · \(Self.cadence(sub.interval))")
+        Text(sub.isStopped ? "last \(last) · expected \(next)" : "next \(next) · \(sub.cadence)")
           .font(.caption)
           .foregroundStyle(.secondary)
       }
@@ -373,22 +378,11 @@ public struct PaymentsWindow<Footer: View>: View {
     .padding(.vertical, 2)
     .opacity(sub.isStopped ? 0.55 : 1)
     .contentShape(Rectangle())
+    .onTapGesture { history = sub }
     .contextMenu {
       if feed.apply != nil {
         Button("Not a subscription") { feed.apply?(.subscription(merchant: sub.key, yes: false)) }
       }
-    }
-  }
-
-  /// "monthly", "every 2 months", "yearly", "every 45 days".
-  static func cadence(_ days: Int) -> String {
-    switch days {
-    case 25...36: "monthly"
-    case 55...70: "every 2 months"
-    case 80...100: "every 3 months"
-    case 170...200: "every 6 months"
-    case 330...400: "yearly"
-    default: "every \(days) days"
     }
   }
 
@@ -561,5 +555,59 @@ struct MonthPicker: View {
       }
     }
     .frame(width: 4 * 78 + 3 * 6)
+  }
+}
+
+/// Every payment of one subscription, newest first, with what it cost in all. An orange arrow
+/// marks a price up or down from the payment before.
+struct SubscriptionHistory: View {
+  let sub: Subscription
+  let payments: [Push]
+  let now: Date
+  let calendar: Calendar
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(sub.merchant ?? sub.key).font(.title3.bold()).lineLimit(1)
+          Text("\(payments.count) payments · \(sub.cadence)").font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer()
+        VStack(alignment: .trailing, spacing: 0) {
+          Text(Money.tenge(Ledger.total(payments))).font(.title2.bold().monospacedDigit())
+          Text("in all").font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      .padding(16)
+      Divider()
+      List(Array(payments.enumerated()), id: \.element) { index, push in
+        // Compared in the currency charged: a dollar price moves in tenge every month.
+        let older = index + 1 < payments.count ? payments[index + 1].amount : nil
+        HStack {
+          Text(push.date.map { $0.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()) } ?? push.time)
+            .monospacedDigit()
+          Spacer()
+          if let older, let amount = push.amount, abs(amount - older) > abs(older) * 0.01 {
+            Image(systemName: amount > older ? "arrow.up" : "arrow.down").font(.caption).foregroundStyle(.orange)
+          }
+          Text(Money.tenge(push.kzt ?? 0)).monospacedDigit()
+          if let original = Money.original(push) {
+            Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+          }
+        }
+      }
+      .listStyle(.inset)
+      Divider()
+      HStack {
+        Spacer()
+        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+      }
+      .padding(12)
+    }
+    #if os(macOS)
+    .frame(minWidth: 420, idealWidth: 420, minHeight: 480, idealHeight: 480)
+    #endif
   }
 }

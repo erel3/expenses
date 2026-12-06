@@ -49,7 +49,8 @@ struct EntryView: View {
   let entry: Entry
 
   var body: some View {
-    ExpensesWidgetView(payments: entry.snapshot.payments, family: family, now: entry.date, updated: entry.snapshot.updated)
+    ExpensesWidgetView(payments: entry.snapshot.payments, family: family, now: entry.date, updated: entry.snapshot.updated,
+                       subscriptions: entry.snapshot.subscriptions)
       #if os(iOS)
       .containerBackground(.background, for: .widget)
       #else

@@ -99,6 +99,7 @@ final class Monitor {
     guard loaded != lastLoaded else {
       feed.problem = nil
       handToWidget(feed.pushes)  // the heartbeat
+      notify()
       return
     }
     do {
@@ -109,6 +110,7 @@ final class Monitor {
       feed.subscriptions = (try? parser.subscriptions()) ?? []
       feed.problem = nil
       handToWidget(pushes)
+      notify()
     } catch {
       feed.problem = "\(error)"
     }
@@ -118,15 +120,22 @@ final class Monitor {
   /// is asked for only when the payments changed, or when the widget was showing stale numbers;
   /// otherwise the widget picks the new stamp up on its own timeline.
   private func handToWidget(_ pushes: [Push]) {
-    let snapshot = Snapshot(pushes: pushes)
+    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions)
     do {
       let shown = lastSnapshot ?? Snapshot.load(from: Store.snapshotURL)
       try snapshot.save(to: Store.snapshotURL)
       lastSnapshot = snapshot
-      if snapshot.payments != shown.payments || shown.isStale() { WidgetCenter.shared.reloadAllTimelines() }
+      if snapshot.payments != shown.payments || snapshot.subscriptions != shown.subscriptions || shown.isStale() { WidgetCenter.shared.reloadAllTimelines() }
     } catch {
       feed.problem = "Cannot hand payments to the widget: \(error.localizedDescription)"
     }
+  }
+
+  /// Subscription notifications (when this device has them on) follow every read: a missing charge
+  /// depends on the day, not only on the files.
+  private func notify() {
+    let subscriptions = feed.subscriptions
+    Task { await SubscriptionNotifier.update(subscriptions) }
   }
 }
 

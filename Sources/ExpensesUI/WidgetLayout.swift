@@ -11,10 +11,13 @@ public struct ExpensesWidgetView: View {
   let calendar: Calendar
   /// The snapshot's heartbeat; see `Snapshot.updated`.
   let updated: Date?
+  /// The snapshot's live subscriptions: the soonest charge ahead gets a "Next:" line.
+  let subscriptions: [Subscription]
 
   public init(payments: [Push], family: WidgetFamily, now: Date = .now, calendar: Calendar = .current,
-              updated: Date? = .now) {
+              updated: Date? = .now, subscriptions: [Subscription] = []) {
     self.payments = payments
+    self.subscriptions = subscriptions
     self.family = family
     self.now = now
     self.calendar = calendar
@@ -25,6 +28,9 @@ public struct ExpensesWidgetView: View {
 
   private var month: [Push] { Ledger.inMonth(payments, Month(now, calendar: calendar), calendar: calendar) }
   private var today: [Push] { Ledger.onDay(payments, now, calendar: calendar) }
+  private var nextCharge: Subscription? {
+    Snapshot(subscriptions: subscriptions).nextCharge(today: SubscriptionAlerts.today(now, calendar: calendar))
+  }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -68,8 +74,27 @@ public struct ExpensesWidgetView: View {
   private var medium: some View {
     HStack(alignment: .top, spacing: 16) {
       small.frame(width: 120)
-      CategoryBars(totals: Ledger.byCategory(month), limit: 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      VStack(alignment: .leading, spacing: 6) {
+        CategoryBars(totals: Ledger.byCategory(month), limit: nextCharge == nil ? 4 : 3)
+        Spacer(minLength: 0)
+        nextLine
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+  }
+
+  /// "Next: Spotify 2 250 ₸ · 15 Dec": the soonest subscription charge ahead.
+  @ViewBuilder private var nextLine: some View {
+    if let sub = nextCharge {
+      HStack(spacing: 4) {
+        Image(systemName: "repeat").foregroundStyle(.secondary)
+        Text(sub.merchant ?? sub.key).lineLimit(1)
+        Spacer(minLength: 4)
+        Text("\(SubscriptionAlerts.price(sub)) · \(SubscriptionAlerts.day(sub.next))")
+          .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+      }
+      .font(.caption)
+      .minimumScaleFactor(0.8)
     }
   }
 
@@ -81,6 +106,7 @@ public struct ExpensesWidgetView: View {
         figure("Today", Ledger.total(today), big: false).multilineTextAlignment(.trailing)
       }
       CategoryBars(totals: Ledger.byCategory(month), limit: 4)
+      nextLine
       VStack(spacing: 7) {
         ForEach(Array(Ledger.newestFirst(payments).prefix(6)), id: \.self) { push in
           HStack(spacing: 8) {

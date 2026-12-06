@@ -88,6 +88,7 @@ struct SettingsMenu: View {
   let importStatements: () -> Void
   @State private var openAtLogin = SMAppService.mainApp.status == .enabled
   @State private var checksForUpdates = Updater.shared.checksAutomatically
+  @State private var notifies = SubscriptionNotifier.enabled
   @State private var error: String?
 
   var body: some View {
@@ -97,6 +98,10 @@ struct SettingsMenu: View {
         Button("Import Statements…", action: importStatements)
         Divider()
         Toggle("Open at Login", isOn: Binding(get: { openAtLogin }, set: setOpenAtLogin))
+        Toggle("Notify About Subscriptions", isOn: Binding(get: { notifies }, set: {
+          SubscriptionNotifier.enabled = $0
+          notifies = $0
+        }))
         Divider()
         Toggle("Check for Updates Automatically", isOn: Binding(get: { checksForUpdates }, set: {
           Updater.shared.checksAutomatically = $0

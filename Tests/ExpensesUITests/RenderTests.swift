@@ -72,19 +72,24 @@ final class RenderTests: XCTestCase {
       let family: WidgetFamily
       let size: CGSize
       let payments: [Push]
+      var subscriptions: [Subscription] = []
     }
+    let next = [Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", kzt: 2499, bills: 14, last: "2026-10-27T12:00:00+05:00",
+                             next: "2026-11-27", interval: 30)]
     let cases = [
       Case(name: "small", family: .systemSmall, size: CGSize(width: 170, height: 170), payments: payments),
       Case(name: "small-empty", family: .systemSmall, size: CGSize(width: 170, height: 170), payments: []),
       Case(name: "medium", family: .systemMedium, size: CGSize(width: 364, height: 170), payments: payments),
       Case(name: "large", family: .systemLarge, size: CGSize(width: 364, height: 382), payments: payments),
+      Case(name: "medium-next", family: .systemMedium, size: CGSize(width: 364, height: 170), payments: payments, subscriptions: next),
+      Case(name: "large-next", family: .systemLarge, size: CGSize(width: 364, height: 382), payments: payments, subscriptions: next),
       Case(name: "small-stale", family: .systemSmall, size: CGSize(width: 170, height: 170), payments: payments),
       Case(name: "large-stale", family: .systemLarge, size: CGSize(width: 364, height: 382), payments: payments)
     ]
     for test in cases {
       let updated = test.name.hasSuffix("stale") ? Self.now.addingTimeInterval(-3 * 3600) : Self.now
       let view = ExpensesWidgetView(payments: test.payments, family: test.family, now: Self.now, calendar: Self.calendar,
-                                    updated: updated)
+                                    updated: updated, subscriptions: test.subscriptions)
         .padding(16)
         .frame(width: test.size.width, height: test.size.height)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -117,6 +122,13 @@ final class RenderTests: XCTestCase {
     ]
     try renderWindow(PaymentsWindow(feed: subscribed, now: Self.now, calendar: Self.calendar, tab: .subscriptions) { EmptyView() },
                      name: "window-subscriptions")
+    let charges = [1999.0, 2499, 2499].enumerated().map { index, kzt in
+      var push = Self.payment("2026-\(9 + index)-05T12:00:00+05:00", "MUSIC PLUS", "subscriptions", kzt)
+      push.recurring = "MUSIC PLUS"
+      return push
+    }
+    try renderWindow(SubscriptionHistory(sub: subscribed.subscriptions[0], payments: Ledger.history(charges, of: "MUSIC PLUS"),
+                                         now: Self.now, calendar: Self.calendar), name: "subscription-history")
     let empty = Feed(problem: "No payments.json in iCloud Drive → Shortcuts yet")
     try renderWindow(PaymentsWindow(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }

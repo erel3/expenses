@@ -107,6 +107,11 @@ public enum Ledger {
       .sorted { $0.start > $1.start }
   }
 
+  /// Every counted payment of a subscription (`recurring` = its key), newest first.
+  public static func history(_ pushes: [Push], of key: String) -> [Push] {
+    newestFirst(payments(pushes).filter { $0.recurring == key && $0.kind == nil })
+  }
+
   /// Newest first; undated (unreadable) pushes last, in file order.
   public static func newestFirst(_ pushes: [Push]) -> [Push] {
     let dated = pushes.filter { $0.date != nil }.sorted { $0.date! > $1.date! }

@@ -24,6 +24,7 @@ struct RootView: View {
   @State private var picking = false
   @State private var importing = false
   @State private var imported: String?
+  @State private var notifies = SubscriptionNotifier.enabled
   @Environment(\.openURL) private var openURL
 
   var body: some View {
@@ -46,6 +47,10 @@ struct RootView: View {
             }
             Menu {
               Button("Import Kaspi statements…") { importing = true }
+              Toggle("Notify about subscriptions", isOn: Binding(get: { notifies }, set: {
+                SubscriptionNotifier.enabled = $0
+                notifies = $0
+              }))
               Button("Choose another folder") { picking = true }
             } label: {
               Image(systemName: "ellipsis.circle")
