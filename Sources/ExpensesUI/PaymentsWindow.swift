@@ -74,12 +74,18 @@ public struct PaymentsWindow<Footer: View>: View {
         Text("Payments").tag(Tab.payments)
         Text("Subscriptions").tag(Tab.subscriptions)
         if showRaw || tab == .raw {
-          Text("Raw pushes (\(RawPushes.unused(feed).count) not used)").tag(Tab.raw)
+          // The count is what is not used. Short: three labels must fit an iPhone's width.
+          Text("Raw (\(RawPushes.unused(feed).count))").tag(Tab.raw)
         }
       }
       .pickerStyle(.segmented)
       .labelsHidden()
+      #if os(macOS)
       .fixedSize()
+      #else
+      // Never wider than the screen: a wider picker widened the whole page and cut both edges off.
+      .padding(.horizontal, 12)
+      #endif
       .padding(.vertical, 10)
       .onChange(of: showRaw) { _, on in if !on, tab == .raw { tab = .payments } }
       Divider()
