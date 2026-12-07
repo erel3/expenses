@@ -32,7 +32,7 @@ public struct AddExpenseView: View {
           #endif
         TextField("What was it", text: $what)
         Picker("Category", selection: $category) {
-          ForEach(Array(Set(categories + ["other"])).sorted(), id: \.self) { Text($0).tag($0) }
+          ForEach(categories.contains("other") ? categories : categories + ["other"], id: \.self) { Text($0.capitalized).tag($0) }
         }
         DatePicker("When", selection: $date, in: ...Date.now)
       }

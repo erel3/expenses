@@ -22,6 +22,15 @@ public enum Correction: Equatable, Sendable {
   case notOwn(value: String)
   /// The owner's word on a merchant's charges (`Push.recurring`): a subscription or not.
   case subscription(merchant: String, yes: Bool)
+  /// A category made, or given a look (symbol, colour).
+  case categoryStyle(name: String, symbol: String?, color: String?)
+  /// `name` becomes `to`; into an existing category, a merge. Only corrections made before it.
+  case renameCategory(name: String, to: String)
+  /// Gone: its payments fall back to their merchant's rule, or none.
+  case deleteCategory(name: String)
+  case orderCategories([String])
+  /// A merchant rule ("every WOLT payment") taken away.
+  case removeMerchantCategory(merchant: String)
 
   /// One JSON line, in the shape parse.js `readEdits` takes.
   public func line(at date: Date = .now) -> String {
@@ -47,6 +56,12 @@ public enum Correction: Equatable, Sendable {
     case .own(let value): ["edit": "own", "value": value]
     case .notOwn(let value): ["edit": "not-own", "value": value]
     case .subscription(let merchant, let yes): ["edit": "subscription", "merchant": merchant, "value": yes ? "yes" : "no"]
+    case .categoryStyle(let name, let symbol, let color):
+      ["edit": "category-style", "name": name].merging([("symbol", symbol), ("color", color)].compactMap { key, value in value.map { (key, $0) } }) { $1 }
+    case .renameCategory(let name, let to): ["edit": "category-rename", "name": name, "value": to]
+    case .deleteCategory(let name): ["edit": "category-delete", "name": name]
+    case .orderCategories(let names): ["edit": "category-order", "value": names]
+    case .removeMerchantCategory(let merchant): ["edit": "category", "merchant": merchant, "value": NSNull()]
     }
   }
 

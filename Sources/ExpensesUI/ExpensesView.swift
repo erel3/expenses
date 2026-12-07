@@ -14,8 +14,13 @@ public final class Feed {
   /// Why the last read failed, shown in the window's footer; nil when it worked.
   public var problem: String?
   public var updated: Date?
-  /// The categories a correction can pick: parse.js's table, the ones corrections created, other.
-  public var categories: [String]
+  /// Every category in the owner's order, with its look and merchant rules (parse.js
+  /// `categories`), "other" last.
+  public var categoryList: [ExpenseCategory]
+  /// The names a correction can pick, in that order.
+  public var categories: [String] { categoryList.map(\.name) }
+  /// Each category's look, by name: the environment's `categoryLooks`.
+  public var looks: [String: ExpenseCategory] { Dictionary(categoryList.map { ($0.name, $0) }) { $1 } }
   /// Merchants charged on a regular interval (parse.js `subscriptions`), coming next first.
   public var subscriptions: [Subscription] = []
   /// Every push as captured, newest first (parse.js `captured`): the Notifications tab.
@@ -45,11 +50,11 @@ public final class Feed {
   @ObservationIgnored public var teacher: Teacher?
 
   public init(pushes: [Push] = [], problem: String? = nil, updated: Date? = nil,
-              categories: [String] = ["food", "transport", "subscriptions", "other"]) {
+              categories: [ExpenseCategory] = ExpenseCategory.starters) {
     self.pushes = pushes
     self.problem = problem
     self.updated = updated
-    self.categories = categories
+    self.categoryList = categories
     uses = Ledger.uses(pushes)
   }
 
@@ -111,7 +116,7 @@ public final class Feed {
     banks = reading.banks
     report = reading.report
     deleted = reading.deleted
-    categories = reading.categories
+    categoryList = reading.categories
     uses = reading.uses
   }
 }
@@ -189,6 +194,13 @@ public struct ExpensesView<Settings: View>: View {
           Form {
             BanksSection(feed: feed)
             settings
+            Section {
+              NavigationLink {
+                CategoriesView(feed: feed, now: now, calendar: calendar)
+              } label: {
+                LabeledContent("Categories", value: "\(feed.categoryList.count)")
+              }
+            }
             StatementSupportSection()
             if !feed.deleted.isEmpty {
               Section {
@@ -221,6 +233,7 @@ public struct ExpensesView<Settings: View>: View {
         }
       }
     }
+    .environment(\.categoryLooks, feed.looks)
     .onChange(of: feed.wantsAdd, initial: true) { _, wanted in
       guard wanted, feed.add != nil else { return }
       feed.wantsAdd = false
@@ -430,8 +443,8 @@ public struct ExpensesView<Settings: View>: View {
       }
       .padding(.horizontal, 10)
       .padding(.vertical, 5)
-      .background(Capsule().fill(picked ? CategoryStyle(total.category).color.opacity(0.25) : Color.secondary.opacity(0.1)))
-      .overlay(Capsule().strokeBorder(picked ? CategoryStyle(total.category).color : .clear))
+      .background(Capsule().fill(picked ? CategoryStyle(total.category, look: feed.looks[total.category]).color.opacity(0.25) : Color.secondary.opacity(0.1)))
+      .overlay(Capsule().strokeBorder(picked ? CategoryStyle(total.category, look: feed.looks[total.category]).color : .clear))
     }
     .buttonStyle(.plain)
   }

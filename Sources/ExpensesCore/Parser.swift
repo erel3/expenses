@@ -19,7 +19,6 @@ public enum ParserError: Error, CustomStringConvertible {
 public final class Parser {
   private let context: JSContext
   private let reparseLines: JSValue
-  private let categoriesFunction: JSValue
   private let parseStatementFunction: JSValue
   private let subscriptionsFunction: JSValue
   private let capturedFunction: JSValue
@@ -42,7 +41,6 @@ public final class Parser {
     }
     self.context = context
     self.reparseLines = function
-    self.categoriesFunction = context.objectForKeyedSubscript("categories")
     self.parseStatementFunction = context.objectForKeyedSubscript("parseStatement")
     self.subscriptionsFunction = context.objectForKeyedSubscript("subscriptions")
     self.capturedFunction = context.objectForKeyedSubscript("captured")
@@ -182,8 +180,9 @@ public final class Parser {
   }
 
   /// Every category in use: parse.js's table, the ones corrections gave, then "other".
-  public func categories(edits: String = "") -> [String] {
-    categoriesFunction.call(withArguments: [edits])?.toArray()?.compactMap { $0 as? String } ?? ["other"]
+  public func categories(edits: String = "") -> [ExpenseCategory] {
+    let list: [ExpenseCategory]? = try? call("categories", [edits])
+    return list ?? [ExpenseCategory(name: "other")]
   }
 
   /// A statement's text (every page) -> the JSON lines of its file: a header, then one per row.

@@ -23,7 +23,7 @@ struct Provider: TimelineProvider {
     return Entry(date: now, snapshot: Snapshot(payments: [
       push(30, "YANDEX.GO", "transport", 2480), push(90, "WOLT.COM", "food", 6567),
       push(600, "ARBUZ", "food", 18078), push(2000, "APPLE.COM/BILL", "subscriptions", 1490)
-    ], updated: now))
+    ], updated: now, categories: ExpenseCategory.starters))
   }
 
   func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
@@ -51,6 +51,7 @@ struct EntryView: View {
   var body: some View {
     ExpensesWidgetView(payments: entry.snapshot.payments, family: family, now: entry.date, updated: entry.snapshot.updated,
                        subscriptions: entry.snapshot.subscriptions)
+      .environment(\.categoryLooks, Dictionary(entry.snapshot.categories.map { ($0.name, $0) }) { $1 })
       #if os(iOS)
       .containerBackground(.background, for: .widget)
       #else

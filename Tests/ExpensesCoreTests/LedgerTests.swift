@@ -364,7 +364,18 @@ final class LedgerTests: XCTestCase {
     XCTAssertTrue(pushes.first { $0.id == shop.id }?.isHidden ?? false)
     XCTAssertEqual(Set(pushes.filter { $0.merchant == "YANDEX.GO" }.map(\.category)), ["taxi"])
     XCTAssertFalse(Ledger.payments(pushes).contains { $0.id == shop.id }, "hidden is out of totals")
-    XCTAssertEqual(parser.categories(edits: edits), ["food", "transport", "subscriptions", "delivery", "taxi", "other"])
+    XCTAssertEqual(parser.categories(edits: edits).map(\.name), ["food", "transport", "subscriptions", "delivery", "taxi", "other"])
+    XCTAssertEqual(parser.categories(edits: edits).first, ExpenseCategory(name: "food", symbol: "fork.knife", color: "green"))
+    // The Categories screen's lines, as parse.js reads them.
+    let later = Fixtures.date("2026-12-31T12:00:00+05:00")
+    let more = [Correction.renameCategory(name: "taxi", to: "transport"), .categoryStyle(name: "delivery", symbol: "bag.fill", color: "pink"),
+                .orderCategories(["delivery"]), .removeMerchantCategory(merchant: "WOLT")]
+      .map { $0.line(at: later) }.joined(separator: "\n")
+    let list: [ExpenseCategory] = parser.categories(edits: edits + "\n" + more)
+    XCTAssertEqual(list.map(\.name), ["delivery", "food", "transport", "subscriptions", "other"])
+    XCTAssertEqual(list.first, ExpenseCategory(name: "delivery", symbol: "bag.fill", color: "pink"), "no WOLT rule left")
+    XCTAssertEqual(Set(try parser.reparse(Fixtures.text, edits: edits + "\n" + more).filter { $0.merchant == "YANDEX.GO" }.map(\.category)),
+                   ["transport"])
   }
 
   func testACorrectionLineIsWhatParseJSReads() throws {

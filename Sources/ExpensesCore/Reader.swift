@@ -9,7 +9,7 @@ public struct Reading: Codable, Sendable {
   public var subscriptions: [Subscription]
   public var rules: [Rule]
   public var banks: [Bank] = []
-  public var categories: [String]
+  public var categories: [ExpenseCategory]
   /// What became of each captured notification, by id (`Ledger.uses`): worked out once per read,
   /// not on every redraw.
   public var uses: [String: Ledger.Use]

@@ -136,7 +136,7 @@ final class PhoneModel {
   /// As on the Mac: the heartbeat is written every read, a reload is asked for only when the
   /// payments changed or the widget was showing stale numbers.
   private func handToWidget(_ pushes: [Push]) {
-    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions)
+    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions, categories: feed.categoryList)
     let shown = Snapshot.load(from: Store.snapshotURL)
     do {
       try snapshot.save(to: Store.snapshotURL)

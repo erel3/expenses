@@ -159,7 +159,7 @@ final class Monitor {
   /// is asked for only when the payments changed, or when the widget was showing stale numbers;
   /// otherwise the widget picks the new stamp up on its own timeline.
   private func handToWidget(_ pushes: [Push]) {
-    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions)
+    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions, categories: feed.categoryList)
     do {
       let shown = lastSnapshot ?? Snapshot.load(from: Store.snapshotURL)
       try snapshot.save(to: Store.snapshotURL)

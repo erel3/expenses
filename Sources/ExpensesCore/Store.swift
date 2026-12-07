@@ -167,6 +167,8 @@ public struct Snapshot: Codable, Equatable, Sendable {
   public var updated: Date?
   /// The subscriptions still charging, coming next first: the widget's "Next:" line.
   public var subscriptions: [Subscription]
+  /// Each category's look: the widget draws it as the app does.
+  public var categories: [ExpenseCategory] = []
 
   /// How old `updated` may get before the widget calls its numbers stale. The Mac app re-reads
   /// every 15 minutes and on wake, so twice that plus slack never fires while it runs. The iPhone
@@ -178,10 +180,11 @@ public struct Snapshot: Codable, Equatable, Sendable {
   public static let staleAfter: TimeInterval = 45 * 60
   #endif
 
-  public init(payments: [Push] = [], updated: Date? = nil, subscriptions: [Subscription] = []) {
+  public init(payments: [Push] = [], updated: Date? = nil, subscriptions: [Subscription] = [], categories: [ExpenseCategory] = []) {
     self.payments = payments
     self.updated = updated
     self.subscriptions = subscriptions
+    self.categories = categories
   }
 
   /// A snapshot written before subscriptions were handed over still reads.
@@ -190,6 +193,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
     payments = try values.decode([Push].self, forKey: .payments)
     updated = try values.decodeIfPresent(Date.self, forKey: .updated)
     subscriptions = try values.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? []
+    categories = try values.decodeIfPresent([ExpenseCategory].self, forKey: .categories) ?? []
   }
 
   /// The soonest charge still ahead (`today`: "2026-12-07"), nil when none.
@@ -198,12 +202,14 @@ public struct Snapshot: Codable, Equatable, Sendable {
   }
 
   /// This month's and last month's payments from every push, and the subscriptions not stopped.
-  public init(pushes: [Push], subscriptions: [Subscription] = [], now: Date = .now, calendar: Calendar = .current) {
+  public init(pushes: [Push], subscriptions: [Subscription] = [], categories: [ExpenseCategory] = [], now: Date = .now,
+              calendar: Calendar = .current) {
     let month = Month(now, calendar: calendar)
     let keep: Set<Month> = [month, month.previous]
     self.init(payments: Ledger.payments(pushes).filter { push in
       push.date.map { keep.contains(Month($0, calendar: calendar)) } ?? false
     }, updated: now, subscriptions: subscriptions.filter { !$0.isStopped })
+    self.categories = categories.filter { $0.symbol != nil || $0.color != nil }.map { ExpenseCategory(name: $0.name, symbol: $0.symbol, color: $0.color) }
   }
 
   public func isStale(now: Date = .now) -> Bool {

@@ -34,10 +34,22 @@ final class RenderTests: XCTestCase {
   ]
 
   func testEverySymbolExists() {
-    for category in CategoryStyle.all + ["groceries", "health"] {
-      let symbol = CategoryStyle(category).symbol
+    let looks = ExpenseCategory.starters.map(\.symbol) + CategoryStyle.symbols.map(Optional.some)
+    for symbol in looks.compactMap({ $0 }) + [CategoryStyle("groceries").symbol, CategoryStyle("other").symbol] {
       XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), symbol)
     }
+    XCTAssertEqual(CategoryStyle("coffee", look: ExpenseCategory(name: "coffee", symbol: "cup.and.saucer.fill", color: "brown")).color, .brown)
+  }
+
+  func testCategoriesRender() throws {
+    let feed = Feed(pushes: Self.pushes, categories: [
+      ExpenseCategory(name: "food", symbol: "fork.knife", color: "green", merchants: ["WOLT", "GLOVO"]),
+      ExpenseCategory(name: "transport", symbol: "car.fill", color: "blue"),
+      ExpenseCategory(name: "coffee", symbol: "cup.and.saucer.fill", color: "brown"),
+      ExpenseCategory(name: "other")
+    ])
+    try renderWindow(NavigationStack { CategoriesView(feed: feed, now: Self.now, calendar: Self.calendar) }, name: "categories")
+    try renderWindow(CategoryEditor(category: feed.categoryList[0], feed: feed), name: "category-editor")
   }
 
   func testManyCategoriesMergeIntoOneBar() {

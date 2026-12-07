@@ -38,23 +38,40 @@ public enum Money {
   }
 }
 
-/// Colour and glyph per category. A category parse.js gains later gets a stable colour from its
-/// name until it is given one here.
+extension EnvironmentValues {
+  /// Each category's look by name (`Feed.looks`, the widget's `Snapshot.categories`).
+  @Entry public var categoryLooks: [String: ExpenseCategory] = [:]
+}
+
+/// Colour and glyph per category: its look from the categories list (the Categories screen), else
+/// a stable colour from its name and a tag.
 public struct CategoryStyle {
   public let color: Color
   public let symbol: String
 
-  public init(_ category: String) {
+  /// The colours a category can take, by the name its look stores.
+  public static let palette: [(name: String, color: Color)] = [
+    ("green", .green), ("blue", .blue), ("purple", .purple), ("orange", .orange), ("pink", .pink), ("red", .red),
+    ("yellow", .yellow), ("teal", .teal), ("indigo", .indigo), ("brown", .brown), ("mint", .mint), ("cyan", .cyan), ("gray", .gray)
+  ]
+
+  /// The glyphs the Categories screen offers.
+  public static let symbols = [
+    "fork.knife", "cup.and.saucer.fill", "cart.fill", "basket.fill", "car.fill", "bus.fill", "airplane", "fuelpump.fill",
+    "house.fill", "bolt.fill", "wifi", "phone.fill", "repeat", "tv.fill", "gamecontroller.fill", "music.note",
+    "book.fill", "graduationcap.fill", "cross.case.fill", "pills.fill", "heart.fill", "pawprint.fill", "gift.fill",
+    "tshirt.fill", "bag.fill", "scissors", "dumbbell.fill", "figure.child", "wrench.and.screwdriver.fill",
+    "banknote.fill", "creditcard.fill", "building.columns.fill", "tag.fill"
+  ]
+
+  public init(_ category: String, look: ExpenseCategory? = nil) {
     switch category {
-    case "food": self.init(color: .green, symbol: "fork.knife")
-    case "transport": self.init(color: .blue, symbol: "car.fill")
-    case "subscriptions": self.init(color: .purple, symbol: "repeat")
     case "other": self.init(color: .gray, symbol: "questionmark")
     case let merged where merged.hasPrefix("+"): self.init(color: .secondary, symbol: "ellipsis")
     default:
-      let palette: [Color] = [.orange, .pink, .teal, .indigo, .brown, .mint, .cyan]
-      let index = category.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff } % palette.count
-      self.init(color: palette[index], symbol: "tag.fill")
+      let named = look?.color.flatMap { name in Self.palette.first { $0.name == name }?.color }
+      let fallback = Self.palette[category.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff } % Self.palette.count].color
+      self.init(color: named ?? fallback, symbol: look?.symbol ?? "tag.fill")
     }
   }
 
@@ -62,8 +79,6 @@ public struct CategoryStyle {
     self.color = color
     self.symbol = symbol
   }
-
-  public static let all = ["food", "transport", "subscriptions", "other"]
 }
 
 public enum Dates {
@@ -92,9 +107,10 @@ public enum Dates {
 struct CategoryIcon: View {
   let category: String
   var size: CGFloat = 26
+  @Environment(\.categoryLooks) private var looks
 
   var body: some View {
-    let style = CategoryStyle(category)
+    let style = CategoryStyle(category, look: looks[category])
     Image(systemName: style.symbol)
       .font(.system(size: size * 0.45, weight: .semibold))
       .foregroundStyle(.white)
@@ -109,6 +125,7 @@ struct CategoryIcon: View {
 struct CategoryBars: View {
   let totals: [CategoryTotal]
   var limit = 4
+  @Environment(\.categoryLooks) private var looks
 
   static func fit(_ totals: [CategoryTotal], limit: Int) -> [CategoryTotal] {
     guard totals.count > limit, limit > 1 else { return totals }
@@ -131,7 +148,7 @@ struct CategoryBars: View {
             Text(Money.tenge(total.kzt)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           }
           GeometryReader { proxy in
-            Capsule().fill(CategoryStyle(total.category).color.gradient)
+            Capsule().fill(CategoryStyle(total.category, look: looks[total.category]).color.gradient)
               .frame(width: max(4, proxy.size.width * CGFloat(max(total.kzt, 0) / top)))
           }
           .frame(height: 5)
