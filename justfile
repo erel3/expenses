@@ -5,6 +5,9 @@ sign_id := env("CODESIGN_ID", "Developer ID Application: Andrey Kim (73R36N2A46)
 # The parser the app runs: expenses-capture's parse.js, the same file the phone and `just reparse` run.
 capture := env("EXPENSES_CAPTURE", "../expenses-capture")
 notarize_profile := env("NOTARIZE_PROFILE", "Notarize")
+# The Mac App Store build signs with these (`just appstore-mac`).
+store_sign_id := env("STORE_CODESIGN_ID", "Apple Distribution: Andrey Kim (73R36N2A46)")
+installer_id := env("INSTALLER_ID", "3rd Party Mac Developer Installer: Andrey Kim (73R36N2A46)")
 app := "dist/Expenses.app"
 appex := app + "/Contents/PlugIns/ExpensesWidget.appex"
 
@@ -13,17 +16,50 @@ build:
   swift build
 
 # Build and sign dist/Expenses.app with the widget and parse.js inside. Installs and launches nothing.
-app:
+app: (_bundle "direct")
+
+# Sandboxed, no updater (`-DAPPSTORE`), signed for the store. Needs the two Mac App Store profiles
+# (Apple Developer → Profiles → Mac App Store Connect: "Expenses Mac App Store" for
+# com.akim.expenses, "Expenses Widget Mac App Store" for com.akim.expenses.widget) saved as
+# ~/.local/share/expenses/profiles/Expenses_Mac_App_Store.provisionprofile and
+# Expenses_Widget_Mac_App_Store.provisionprofile.
+# The Mac App Store build: dist/Expenses.pkg, for Transporter
+appstore-mac: (_bundle "appstore")
+  productbuild --component "{{app}}" /Applications --sign "{{installer_id}}" dist/Expenses.pkg
+  @echo "Built dist/Expenses.pkg: drag it into Transporter"
+
+_bundle variant:
   #!/usr/bin/env bash
   set -euo pipefail
   test -f "{{capture}}/parse.js" || { echo "no {{capture}}/parse.js: build from the expenses workspace, or set EXPENSES_CAPTURE"; exit 1; }
-  swift build -c release
-  bin=$(swift build -c release --show-bin-path)
+  profiles="$HOME/.local/share/expenses/profiles"
+  if [ "{{variant}}" = appstore ]; then
+    flags=(-Xswiftc -DAPPSTORE)
+    sign="{{store_sign_id}}"
+    app_entitlements=App/Expenses-AppStore.entitlements
+    widget_entitlements=Widget/Widget-AppStore.entitlements
+    app_profile="$profiles/Expenses_Mac_App_Store.provisionprofile"
+    widget_profile="$profiles/Expenses_Widget_Mac_App_Store.provisionprofile"
+  else
+    flags=()
+    sign="{{sign_id}}"
+    app_entitlements=App/Expenses.entitlements
+    widget_entitlements=Widget/Widget.entitlements
+    # The Developer ID profile that allows the app's iCloud container (Apple Developer → Profiles,
+    # "Expenses Developer ID"); without it macOS refuses to launch the signed app.
+    app_profile="$profiles/Expenses_Developer_ID.provisionprofile"
+    widget_profile=""
+  fi
+  for profile in "$app_profile" $widget_profile; do [ -f "$profile" ] || { echo "missing $profile"; exit 1; }; done
+  swift build -c release ${flags[@]+"${flags[@]}"}
+  bin=$(swift build -c release ${flags[@]+"${flags[@]}"} --show-bin-path)
   rm -rf "{{app}}"
-  mkdir -p "{{app}}/Contents/MacOS" "{{app}}/Contents/Resources" "{{appex}}/Contents/MacOS"
+  mkdir -p "{{app}}/Contents/MacOS" "{{app}}/Contents/Resources" "{{appex}}/Contents/MacOS" "{{appex}}/Contents/Resources"
   cp "$bin/ExpensesApp" "{{app}}/Contents/MacOS/Expenses"
   cp "$bin/ExpensesWidget" "{{appex}}/Contents/MacOS/ExpensesWidget"
   cp "{{capture}}/parse.js" "{{app}}/Contents/Resources/parse.js"
+  cp App/PrivacyInfo.xcprivacy "{{app}}/Contents/Resources/"
+  cp App/PrivacyInfo.xcprivacy "{{appex}}/Contents/Resources/"
   cp App/Info.plist "{{app}}/Contents/Info.plist"
   # Assets.car (CFBundleIconName, what newer macOS reads) plus AppIcon.icns for older readers
   # Absolute paths: actool resolves relative ones against $PWD, which an earlier `cd iOS` in the same
@@ -37,17 +73,14 @@ app:
     plutil -replace CFBundleShortVersionString -string "$version" "$plist"
     plutil -replace CFBundleVersion -string "$build" "$plist"
   done
-  # The Developer ID profile that allows the app's iCloud container (Apple Developer → Profiles,
-  # "Expenses Developer ID"); without it macOS refuses to launch the signed app.
-  profile="$HOME/.local/share/expenses/profiles/Expenses_Developer_ID.provisionprofile"
-  [ -f "$profile" ] || { echo "missing $profile"; exit 1; }
-  cp "$profile" "{{app}}/Contents/embedded.provisionprofile"
+  cp "$app_profile" "{{app}}/Contents/embedded.provisionprofile"
+  [ -z "$widget_profile" ] || cp "$widget_profile" "{{appex}}/Contents/embedded.provisionprofile"
   # Inside out: the extension first, then the app that seals it.
-  ts="--timestamp=none"; [ "${RELEASE:-0}" = 1 ] && ts="--timestamp"
-  codesign --force "$ts" -o runtime --entitlements Widget/Widget.entitlements --sign "{{sign_id}}" "{{appex}}"
-  codesign --force "$ts" -o runtime --entitlements App/Expenses.entitlements --sign "{{sign_id}}" "{{app}}"
+  ts="--timestamp=none"; [ "${RELEASE:-0}" = 1 ] || [ "{{variant}}" = appstore ] && ts="--timestamp"
+  codesign --force "$ts" -o runtime --entitlements "$widget_entitlements" --sign "$sign" "{{appex}}"
+  codesign --force "$ts" -o runtime --entitlements "$app_entitlements" --sign "$sign" "{{app}}"
   codesign --verify --deep --strict "{{app}}"
-  echo "Built {{app}} v$version"
+  echo "Built {{app}} v$version ({{variant}})"
 
 # Owner only: quits a running copy, replaces /Applications/Expenses.app and registers its widget.
 # Launching it stays a separate step: `open /Applications/Expenses.app`.
@@ -131,6 +164,19 @@ ios-build: ios-project
   xcodebuild -exportArchive -archivePath .build/ios/Expenses.xcarchive -exportOptionsPlist iOS/ExportOptions.plist \
     -exportPath .build/ios/export -allowProvisioningUpdates | tail -2
   ls .build/ios/export/*.ipa
+
+# Archives like ios-build, then signs for the App Store and uploads it to App Store Connect
+# (TestFlight first, then review). Needs the app record in App Store Connect.
+ios-appstore: ios-project
+  #!/usr/bin/env bash
+  set -euo pipefail
+  test -f "{{capture}}/parse.js" || { echo "no {{capture}}/parse.js: build from the expenses workspace"; exit 1; }
+  rm -rf .build/ios/Expenses.xcarchive .build/ios/appstore
+  xcodebuild -project iOS/Expenses.xcodeproj -scheme ExpensesPhone -configuration Release \
+    -destination 'generic/platform=iOS' -derivedDataPath .build/ios -archivePath .build/ios/Expenses.xcarchive \
+    -allowProvisioningUpdates MARKETING_VERSION="$(cat VERSION)" CURRENT_PROJECT_VERSION="$(date +%y%m%d%H%M)" archive | tail -2
+  xcodebuild -exportArchive -archivePath .build/ios/Expenses.xcarchive -exportOptionsPlist iOS/ExportOptions-AppStore.plist \
+    -exportPath .build/ios/appstore -allowProvisioningUpdates | tail -3
 
 # Owner only: install the last ios-build on the paired iPhone (connected, unlocked). Developer Mode
 # stays on: since iOS 16 any app installed from an .ipa, Ad Hoc included, by devicectl, Finder or

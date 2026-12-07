@@ -2,6 +2,8 @@ import AppKit
 import os
 import SwiftUI
 
+// The direct download only (GitHub releases): the App Store build updates through the store.
+#if !APPSTORE
 /// LidGuard's updater, ported: checks GitHub releases every 12 h (owner can switch that off) and
 /// shows the release notes in a window. Nothing installs until the owner clicks Install Update.
 /// The download must be signed by the owner's team, then replaces the bundle and relaunches.
@@ -295,3 +297,4 @@ struct UpdateView: View {
     .frame(width: 480, height: 360)
   }
 }
+#endif

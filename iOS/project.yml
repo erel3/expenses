@@ -29,10 +29,16 @@ targets:
       # The one parser the phone automation, `just reparse` and the Mac app also run.
       - path: ../../expenses-capture/parse.js
         buildPhase: resources
+      # The Mac's manifest: collects nothing, UserDefaults for settings and the App Group.
+      - path: ../App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: Phone/Info.plist
       properties:
         CFBundleDisplayName: Expenses
+        # The store wants a new build number per upload (`just ios-appstore` stamps both).
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
@@ -70,10 +76,14 @@ targets:
       - path: ../Sources/ExpensesWidget
       - path: Shared
       - path: Widget/AddExpenseControl.swift
+      - path: ../App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Expenses
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

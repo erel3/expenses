@@ -12,7 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.mainMenu = Self.mainMenu()
     monitor.start()
+    #if !APPSTORE
     Updater.shared.start()
+    #endif
     // Started at login: stay in the background for the widget. Started by hand: show the window.
     if SMAppService.mainApp.status != .enabled { showWindow() }
   }
@@ -93,7 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 struct MacSettings: View {
   let importStatements: () -> Void
   @State private var openAtLogin = SMAppService.mainApp.status == .enabled
+  #if !APPSTORE
   @State private var checksForUpdates = Updater.shared.checksAutomatically
+  #endif
   @State private var notifies = SubscriptionNotifier.enabled
   @State private var error: String?
 
@@ -111,6 +115,8 @@ struct MacSettings: View {
     } footer: {
       Text("Without Open at Login the widget stops updating after a restart.")
     }
+    // The App Store updates its own copy: no updater there.
+    #if !APPSTORE
     Section("Updates") {
       Toggle("Check for Updates Automatically", isOn: Binding(get: { checksForUpdates }, set: {
         Updater.shared.checksAutomatically = $0
@@ -119,6 +125,7 @@ struct MacSettings: View {
       Button("Check for Updates Now") { Task { await Updater.shared.check(silent: false) } }
       Link("Expenses \(Updater.currentVersion) on GitHub", destination: Updater.page)
     }
+    #endif
   }
 
   private func setOpenAtLogin(_ on: Bool) {
