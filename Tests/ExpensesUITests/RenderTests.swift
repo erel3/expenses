@@ -107,7 +107,7 @@ final class RenderTests: XCTestCase {
   /// placeholder, so it is laid out in a real window, never ordered in (Batteries' way).
   func testWindowRenders() throws {
     let feed = Feed(pushes: Self.pushes, updated: Self.now)
-    try renderWindow(PaymentsWindow(feed: feed, now: Self.now, calendar: Self.calendar) { Text("Open at login") }, name: "window")
+    try renderWindow(ExpensesView(feed: feed, now: Self.now, calendar: Self.calendar) { Text("Open at login") }, name: "window")
     let captured = Feed(pushes: Self.pushes.enumerated().map { index, push in
       var push = push
       push.id = "p\(index)"
@@ -115,7 +115,7 @@ final class RenderTests: XCTestCase {
       return push
     }, updated: Self.now)
     captured.captured = Ledger.newestFirst(captured.pushes) + [Self.payment("2026-11-25T12:00:00+05:00", "REPEAT", "", 1)]
-    try renderWindow(PaymentsWindow(feed: captured, now: Self.now, calendar: Self.calendar, tab: .raw) { EmptyView() }, name: "window-raw")
+    try renderWindow(ExpensesView(feed: captured, now: Self.now, calendar: Self.calendar, tab: .notifications) { EmptyView() }, name: "window-raw")
     var card = Push(time: "2026-11-20T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 9000,
                     currency: "₸", kzt: 9000, merchant: "На карту Halyk Bank*0001", category: "transfers", id: "q1")
     card.transfer = true
@@ -123,7 +123,7 @@ final class RenderTests: XCTestCase {
     card.ownQuestion = true
     let asking = Feed(pushes: Self.pushes + [card], updated: Self.now)
     asking.apply = { _ in }
-    try renderWindow(PaymentsWindow(feed: asking, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-own-question")
+    try renderWindow(ExpensesView(feed: asking, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-own-question")
     let subscribed = Feed(pushes: Self.pushes, updated: Self.now)
     subscribed.subscriptions = [
       Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", category: "subscriptions", kzt: 2499, amount: 2499, currency: "₸",
@@ -133,7 +133,7 @@ final class RenderTests: XCTestCase {
       Subscription(key: "OLD STREAM", merchant: "OLD STREAM", category: "subscriptions", kzt: 2341, bills: 33,
                    last: "2026-08-15T12:00:00+05:00", next: "2026-09-15", interval: 31, stopped: true),
     ]
-    try renderWindow(PaymentsWindow(feed: subscribed, now: Self.now, calendar: Self.calendar, tab: .subscriptions) { EmptyView() },
+    try renderWindow(ExpensesView(feed: subscribed, now: Self.now, calendar: Self.calendar, tab: .subscriptions) { EmptyView() },
                      name: "window-subscriptions")
     let charges = [1999.0, 2499, 2499].enumerated().map { index, kzt in
       var push = Self.payment("2026-\(9 + index)-05T12:00:00+05:00", "MUSIC PLUS", "subscriptions", kzt)
@@ -147,7 +147,7 @@ final class RenderTests: XCTestCase {
     try renderWindow(CaptureSetupView(captured: [saved], now: Self.now), name: "capture-setup")
     try renderWindow(CaptureSetupView(captured: [], now: Self.now), name: "capture-setup-waiting")
     let empty = Feed(problem: "No payments yet: add one, or set up automatic capture")
-    try renderWindow(PaymentsWindow(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
+    try renderWindow(ExpensesView(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }
 
   private func renderWindow(_ view: some View, name: String) throws {

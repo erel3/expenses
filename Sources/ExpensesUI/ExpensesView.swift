@@ -13,7 +13,7 @@ public final class Feed {
   public var categories: [String]
   /// Merchants charged on a regular interval (parse.js `subscriptions`), coming next first.
   public var subscriptions: [Subscription] = []
-  /// Every push as captured, newest first (parse.js `captured`): the Raw list.
+  /// Every push as captured, newest first (parse.js `captured`): the Notifications tab.
   public var captured: [Push] = []
   /// Saves a correction (the app appends it to its edits file and reads again); nil: read only.
   @ObservationIgnored public var apply: ((Correction) -> Void)?
@@ -29,19 +29,19 @@ public final class Feed {
   }
 }
 
-/// Payments of a month, grouped by day, with a category filter, and the raw pushes beside them.
-public struct PaymentsWindow<Footer: View>: View {
+/// The app: Payments, Subscriptions, Notifications and Settings as tabs. One TabView for both
+/// devices: a sidebar on the Mac, the floating tab bar at the bottom on the iPhone.
+public struct ExpensesView<Settings: View>: View {
   let feed: Feed
   let now: Date
   let calendar: Calendar
-  let footer: Footer
+  /// The app's own settings rows (import statements, open at login, updates), as Form sections.
+  let settings: Settings
   @State private var month: Month
   @State private var category: String?
   @State private var adding = false
-  @State private var tab: Tab
+  @State private var tab: Page
   @State private var showHidden = false
-  /// The Raw pushes tab, off unless turned on in the menu (gear on the Mac, ⋯ on the iPhone).
-  @AppStorage(RawPushes.key) private var showRaw = false
   /// The subscription whose payments are open.
   @State private var history: Subscription?
   /// The payment (and scope) a new category is being typed for.
@@ -56,64 +56,58 @@ public struct PaymentsWindow<Footer: View>: View {
     let everyPayment: Bool
   }
 
-  enum Tab { case payments, subscriptions, raw }
+  enum Page { case payments, subscriptions, notifications, settings }
 
-  public init(feed: Feed, now: Date = .now, calendar: Calendar = .current, @ViewBuilder footer: () -> Footer) {
-    self.init(feed: feed, now: now, calendar: calendar, tab: .payments, footer: footer)
+  public init(feed: Feed, now: Date = .now, calendar: Calendar = .current, @ViewBuilder settings: () -> Settings) {
+    self.init(feed: feed, now: now, calendar: calendar, tab: .payments, settings: settings)
   }
 
-  init(feed: Feed, now: Date, calendar: Calendar, tab: Tab, @ViewBuilder footer: () -> Footer) {
+  init(feed: Feed, now: Date, calendar: Calendar, tab: Page, @ViewBuilder settings: () -> Settings) {
     self.feed = feed
     _tab = State(initialValue: tab)
     self.now = now
     self.calendar = calendar
-    self.footer = footer()
+    self.settings = settings()
     _month = State(initialValue: Month(now, calendar: calendar))
   }
 
   public var body: some View {
-    VStack(spacing: 0) {
-      Picker("", selection: $tab) {
-        Text("Payments").tag(Tab.payments)
-        Text("Subscriptions").tag(Tab.subscriptions)
-        if showRaw || tab == .raw {
-          // The count is what is not used. Short: three labels must fit an iPhone's width.
-          Text("Raw (\(RawPushes.unused(feed).count))").tag(Tab.raw)
+    TabView(selection: $tab) {
+      Tab("Payments", systemImage: "creditcard", value: Page.payments) {
+        NavigationStack {
+          payments
+            .navigationTitle("Payments")
+            .toolbar {
+              if let add = feed.add {
+                ToolbarItem(placement: .primaryAction) {
+                  Button { adding = true } label: { Label("Add Expense", systemImage: "plus") }
+                    .keyboardShortcut("n")
+                    .sheet(isPresented: $adding) { AddExpenseView(categories: feed.categories, save: add) }
+                }
+              }
+            }
         }
       }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-      #if os(macOS)
-      .fixedSize()
-      #else
-      // Never wider than the screen: a wider picker widened the whole page and cut both edges off.
-      .padding(.horizontal, 12)
-      #endif
-      .padding(.vertical, 10)
-      .onChange(of: showRaw) { _, on in if !on, tab == .raw { tab = .payments } }
-      Divider()
-      switch tab {
-      case .payments: payments
-      case .subscriptions: subscriptionsList
-      case .raw: raw
+      Tab("Subscriptions", systemImage: "repeat", value: Page.subscriptions) {
+        NavigationStack { subscriptionsList.navigationTitle("Subscriptions") }
       }
-      Divider()
-      HStack {
-        status
-        Spacer()
-        if let add = feed.add {
-          Button { adding = true } label: { Label("Add Expense", systemImage: "plus") }
-            .keyboardShortcut("n")
-            #if os(macOS)
-            .controlSize(.small)
-            #endif
-            .sheet(isPresented: $adding) { AddExpenseView(categories: feed.categories, save: add) }
+      // Every captured notification, by app, and what became of it; the count is what no rule took.
+      Tab("Notifications", systemImage: "bell", value: Page.notifications) {
+        NavigationStack { NotificationsView(feed: feed, now: now, calendar: calendar) }
+      }
+      .badge(NotificationsView.notHandled(feed).count)
+      Tab("Settings", systemImage: "gearshape", value: Page.settings) {
+        NavigationStack {
+          Form { settings }
+            .formStyle(.grouped)
+            .navigationTitle("Settings")
         }
-        footer
       }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 8)
     }
+    .tabViewStyle(.sidebarAdaptable)
+    #if os(iOS)
+    .tabBarMinimizeBehavior(.onScrollDown)
+    #endif
   }
 
   // MARK: Payments
@@ -147,6 +141,7 @@ public struct PaymentsWindow<Footer: View>: View {
               .font(.caption)
               .foregroundStyle(.secondary)
           }
+          status
           // One card at a time, the most money first; every answer is a correction like any other.
           if feed.apply != nil, let question = Ledger.ownQuestions(feed.pushes).first {
             ownQuestion(question)
@@ -410,48 +405,6 @@ public struct PaymentsWindow<Footer: View>: View {
     }
   }
 
-  // MARK: Raw
-
-  /// Every captured push, newest first, marked by what became of it: used (a payment, a greyed
-  /// row, folded into a statement row), not used (no parser for it, a repeat, not in the
-  /// statement), hidden.
-  private var raw: some View {
-    let uses = Ledger.uses(feed.pushes)
-    return Group {
-      if feed.captured.isEmpty {
-        ContentUnavailableView("No pushes yet", systemImage: "tray",
-                               description: Text("Every notification Log Payment saves shows here."))
-      } else {
-        List(feed.captured, id: \.self) { push in
-          let use = push.id.flatMap { uses[$0] }
-          HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-              Text([push.app, push.date.map { Dates.day($0, now: now, calendar: calendar) + " " + Dates.time($0, calendar: calendar) }]
-                .compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
-              Text(push.title).bold()
-              Text(push.body).foregroundStyle(.secondary).lineLimit(4)
-            }
-            .textSelection(.enabled)
-            Spacer(minLength: 4)
-            RawPushes.mark(use ?? .unused).font(.caption).labelStyle(.titleAndIcon).fixedSize()
-          }
-          .padding(.vertical, 2)
-          .opacity(use == .hidden ? 0.45 : 1)
-          // Ads, failed attempts, a broken test entry: hidden (the line itself stays in the file).
-          // Only what reparse listed can be: a repeat or a push the statement replaced is not there.
-          .contextMenu {
-            if feed.apply != nil, let id = push.id {
-              if use == .unused { Button("Hide", role: .destructive) { feed.apply?(.hide(id: id)) } }
-              if use == .hidden { Button("Unhide") { feed.apply?(.unhide(id: id)) } }
-            }
-          }
-        }
-        .listStyle(.inset)
-      }
-    }
-  }
-
   private var status: some View {
     Group {
       if let problem = feed.problem {
@@ -643,26 +596,5 @@ struct SubscriptionHistory: View {
     #if os(macOS)
     .frame(minWidth: 420, idealWidth: 420, minHeight: 480, idealHeight: 480)
     #endif
-  }
-}
-
-/// The Raw pushes tab: its menu switch and its marks.
-public enum RawPushes {
-  /// The UserDefaults key of the "Show Raw Pushes" switch.
-  public static let key = "showRawPushes"
-
-  /// Captured pushes nothing came of (hidden ones left out): what the tab counts.
-  @MainActor static func unused(_ feed: Feed) -> [Push] {
-    let uses = Ledger.uses(feed.pushes)
-    return feed.captured.filter { push in push.id.flatMap { uses[$0] } ?? .unused == .unused }
-  }
-
-  @ViewBuilder static func mark(_ use: Ledger.Use) -> some View {
-    switch use {
-    case .used: Label("used", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-    case .ignored: Label("ignored", systemImage: "minus.circle").foregroundStyle(.secondary)
-    case .unused: Label("not used", systemImage: "circle.dashed").foregroundStyle(.orange)
-    case .hidden: Label("hidden", systemImage: "eye.slash").foregroundStyle(.secondary)
-    }
   }
 }

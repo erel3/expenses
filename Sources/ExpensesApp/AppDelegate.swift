@@ -27,8 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   /// (⌘Tab, Mission Control), and goes back to the background when it closes.
   private func showWindow() {
     if window == nil {
-      let window = Self.paymentsWindow(PaymentsWindow(feed: monitor.feed) { [weak self] in
-        SettingsMenu(importStatements: { self?.importStatements() })
+      let window = Self.paymentsWindow(ExpensesView(feed: monitor.feed) { [weak self] in
+        MacSettings(importStatements: { self?.importStatements() })
       })
       window.setFrameAutosaveName("Payments")
       window.delegate = self
@@ -71,51 +71,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   static func paymentsWindow(_ view: some View) -> NSWindow {
-    let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+    let host = NSHostingController(rootView: view)
+    // The views' toolbars (Add Expense) and titles go into the window's own toolbar.
+    host.sceneBridgingOptions = [.toolbars, .title]
+    let window = NSWindow(contentViewController: host)
     window.title = "Expenses"
-    window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+    window.toolbarStyle = .unified
     window.isReleasedWhenClosed = false
-    window.setContentSize(NSSize(width: 560, height: 680))
+    window.setContentSize(NSSize(width: 780, height: 680))
     window.center()
     return window
   }
 }
 
-/// The window's settings, as Batteries' General pane has them: start at login (the widget stays
-/// current only while the app runs), update checks, the project page.
-struct SettingsMenu: View {
+/// The Mac's part of the Settings tab, as Batteries' General pane has it: statements, start at
+/// login (the widget stays current only while the app runs), alerts, update checks, the project page.
+struct MacSettings: View {
   let importStatements: () -> Void
   @State private var openAtLogin = SMAppService.mainApp.status == .enabled
   @State private var checksForUpdates = Updater.shared.checksAutomatically
   @State private var notifies = SubscriptionNotifier.enabled
-  @AppStorage(RawPushes.key) private var showRaw = false
   @State private var error: String?
 
   var body: some View {
-    HStack(spacing: 8) {
-      if let error { Text(error).font(.caption).foregroundStyle(.red).lineLimit(1).help(error) }
-      Menu {
-        Button("Import Statements…", action: importStatements)
-        Divider()
-        Toggle("Open at Login", isOn: Binding(get: { openAtLogin }, set: setOpenAtLogin))
-        Toggle("Notify About Subscriptions", isOn: Binding(get: { notifies }, set: {
-          SubscriptionNotifier.enabled = $0
-          notifies = $0
-        }))
-        Toggle("Show Raw Pushes", isOn: $showRaw)
-        Divider()
-        Toggle("Check for Updates Automatically", isOn: Binding(get: { checksForUpdates }, set: {
-          Updater.shared.checksAutomatically = $0
-          checksForUpdates = $0
-        }))
-        Button("Check for Updates Now") { Task { await Updater.shared.check(silent: false) } }
-        Divider()
-        Link("Expenses \(Updater.currentVersion) on GitHub", destination: Updater.page)
-      } label: {
-        Image(systemName: "gearshape")
-      }
-      .menuStyle(.borderlessButton)
-      .fixedSize()
+    Section("Statements") {
+      Button("Import Kaspi Statements…", action: importStatements)
+    }
+    Section {
+      Toggle("Open at Login", isOn: Binding(get: { openAtLogin }, set: setOpenAtLogin))
+      if let error { Text(error).font(.caption).foregroundStyle(.red) }
+      Toggle("Notify About Subscriptions", isOn: Binding(get: { notifies }, set: {
+        SubscriptionNotifier.enabled = $0
+        notifies = $0
+      }))
+    } footer: {
+      Text("Without Open at Login the widget stops updating after a restart.")
+    }
+    Section("Updates") {
+      Toggle("Check for Updates Automatically", isOn: Binding(get: { checksForUpdates }, set: {
+        Updater.shared.checksAutomatically = $0
+        checksForUpdates = $0
+      }))
+      Button("Check for Updates Now") { Task { await Updater.shared.check(silent: false) } }
+      Link("Expenses \(Updater.currentVersion) on GitHub", destination: Updater.page)
     }
   }
 
