@@ -233,6 +233,9 @@ public struct Snapshot: Codable, Equatable, Sendable {
     guard let data = try? Data(contentsOf: url) else { return Snapshot() }
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
+    // A snapshot an older app wrote holds the amounts as `kzt`: read until the app writes anew
+    // (seen 2026-12-07: the updated widget showed 0 ₸ until the app was opened).
+    decoder.keyDecodingStrategy = Parser.decoder.keyDecodingStrategy
     return (try? decoder.decode(Snapshot.self, from: data)) ?? Snapshot()
   }
 
