@@ -110,7 +110,7 @@ public enum Ledger {
   /// knows it, a repeat, or a push the statement did not list.
   /// What became of a captured notification. `seen`: no rule reads it, marked nothing to do.
   /// `repeated`: not among the payments at all (a repeat, or a push the statement replaced).
-  public enum Use: Sendable { case used, ignored, unused, seen, hidden, repeated }
+  public enum Use: String, Codable, Sendable { case used, ignored, unused, seen, hidden, repeated }
 
   /// By push id, from a reparse's result; an id missing here was not used.
   public static func uses(_ pushes: [Push]) -> [String: Use] {

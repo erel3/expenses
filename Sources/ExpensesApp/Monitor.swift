@@ -16,19 +16,21 @@ final class Monitor {
   let feed = Feed()
   /// The container's Documents folder, once iCloud has handed it over; nil while iCloud is off.
   private var folder: URL?
-  private let parser: Result<Parser, Error>
+  private let reader: Result<Reader, Error>
   private var presenter: Presenter?
   private var timer: Timer?
-  private var lastLoaded: Loaded?
   private var lastSnapshot: Snapshot?
+  private var reads = 0
 
   init() {
-    parser = Result { try Parser() }
+    reader = Result { try Reader() }
+    // The last reading at once; the first read replaces it.
+    if let cached = Reading.cached() { feed.show(cached) }
   }
 
   /// The container is asked for off the main thread: the first time, iCloud may take a while.
   func start() {
-    feed.apply = { [weak self] correction in self?.apply(correction) }
+    feed.applyAll = { [weak self] corrections in self?.apply(corrections) }
     feed.add = { [weak self] entry in self?.add(entry) }
     feed.changeRule = { [weak self] change in self?.changeRule(change) }
     // A newly installed widget has no timeline until its app asks for one.
@@ -62,8 +64,11 @@ final class Monitor {
 
   /// A correction from the window: appended to this install's edits file, then read again so the
   /// window, the widget and the iPhone (through iCloud) all see it.
-  func apply(_ correction: Correction) {
-    write { try correction.append(to: ICloud.editsFile(in: $0)) }
+  func apply(_ corrections: [Correction]) {
+    write { folder in
+      // Many at once (Mark All Seen): every line written, then one read.
+      for correction in corrections { try correction.append(to: ICloud.editsFile(in: folder)) }
+    }
   }
 
   /// A rule added, changed, switched or deleted: appended to this install's rules file.
@@ -88,7 +93,7 @@ final class Monitor {
 
   /// Kaspi Gold statements (PDF) into the Expenses folder, then read again. One line per file.
   func importStatements(_ pdfs: [URL]) -> [String] {
-    guard case .success(let parser) = parser else { return ["parse.js is missing"] }
+    guard let parser = try? Parser() else { return ["parse.js is missing"] }
     guard let folder else { return ["iCloud Drive is off for Expenses"] }
     let reports = pdfs.map { pdf in
       do {
@@ -102,51 +107,51 @@ final class Monitor {
     return reports
   }
 
+  /// Reads in the background (the Reader, off the main thread); the window keeps what it shows
+  /// until the new reading is there.
   func read() {
+    Task { await readNow() }
+  }
+
+  private func readNow() async {
     guard let folder else { return }
-    let parser: Parser
-    switch self.parser {
-    case .success(let value): parser = value
+    let reader: Reader
+    switch self.reader {
+    case .success(let value): reader = value
     case .failure(let error):
       feed.problem = "\(error)"
       return
     }
-    let files = ICloud.files(in: folder)
-    guard !files.data.isEmpty else {
-      feed.problem = "No payments yet: add one, or set up automatic capture on the iPhone"
-      return
+    reads += 1
+    feed.isReading = true
+    defer {
+      reads -= 1
+      feed.isReading = reads > 0
     }
     // One reparseLines over all files together, as reparse.mjs does: the duplicate rule, the
     // corrections and the numbers stay the same as `just reparse`.
-    let loaded: Loaded
+    let outcome: Reader.Outcome
     do {
-      loaded = try Library.load(files, presenter: presenter)
+      outcome = try await reader.read(folder)
     } catch {
       feed.problem = error.localizedDescription
       return
     }
     feed.updated = .now
-    guard loaded != lastLoaded else {
-      feed.problem = nil
-      handToWidget(feed.pushes)  // the heartbeat
-      notify()
+    guard !outcome.files.data.isEmpty else {
+      feed.problem = "No payments yet: add one, or set up automatic capture on the iPhone"
       return
     }
-    do {
-      let pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
-      lastLoaded = loaded
-      feed.pushes = pushes
-      feed.categories = parser.categories(edits: loaded.edits)
-      feed.subscriptions = (try? parser.subscriptions()) ?? []
-      feed.captured = (try? parser.captured(loaded.data, rules: loaded.rules)) ?? []
-      feed.rules = (try? parser.rules(loaded.rules)) ?? []
-      feed.teacher = Teacher(parser: parser, loaded: loaded)
-      feed.problem = nil
-      handToWidget(pushes)
-      notify()
-    } catch {
-      feed.problem = "\(error)"
+    if let reading = outcome.reading {
+      feed.show(reading)
+      feed.teacher = Teacher(loaded: outcome.loaded)
+      Task.detached(priority: .utility) { reading.cache() }
+    } else if feed.teacher == nil {
+      feed.teacher = Teacher(loaded: outcome.loaded)
     }
+    feed.problem = nil
+    handToWidget(feed.pushes)  // also the heartbeat when nothing changed
+    notify()
   }
 
   /// Written on every read, so `updated` beats while the app runs. WidgetKit rations reloads: one

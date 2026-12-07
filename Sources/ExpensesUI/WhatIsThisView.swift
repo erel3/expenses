@@ -16,6 +16,8 @@ struct WhatIsThisView: View {
   /// The tests of a not-money rule, editable: ads rarely share a whole title.
   @State private var titleTest: RuleEditor.Field
   @State private var bodyTest: RuleEditor.Field
+  /// The rule as picked: made again when a pick changes, not on every redraw (a parse.js call).
+  @State private var rule: Rule?
   @State private var preview: RulePreview?
   @State private var form: Rule?
   @State private var id = Rule.newID()
@@ -52,7 +54,7 @@ struct WhatIsThisView: View {
   }
 
   /// The rule as picked now; nil for "only this one", or when nothing stable is left.
-  private var rule: Rule? {
+  private func made() -> Rule? {
     if !isMoney {
       guard !onlyThis else { return nil }
       let when = Rule.When(title: titleTest.test, body: bodyTest.test)
@@ -110,7 +112,20 @@ struct WhatIsThisView: View {
           Button("Edit as Form…") { form = rule ?? Rule(id: id, app: push.app, kind: kind) }
         }
       }
-      .task(id: rule) { preview = rule.flatMap(teacher.preview) }
+      .onAppear { rule = made() }
+      .onChange(of: kind) { rule = made() }
+      .onChange(of: amount) { rule = made() }
+      .onChange(of: merchant) { rule = made() }
+      .onChange(of: onlyThis) { rule = made() }
+      .onChange(of: titleTest) { rule = made() }
+      .onChange(of: bodyTest) { rule = made() }
+      // Off the main thread; a newer rule cancels the wait for the older one's preview.
+      .task(id: rule) {
+        preview = nil
+        guard let rule else { return }
+        let result = await teacher.preview(rule)
+        if !Task.isCancelled { preview = result }
+      }
       .sheet(item: $form) { draft in
         RuleEditor(rule: draft, isNew: true) { saved in
           feed.changeRule?(.save(saved))
@@ -206,7 +221,7 @@ struct WhatIsThisView: View {
     if let rule {
       feed.changeRule?(.save(rule))
     } else if let id = push.id {
-      feed.apply?(kind == "dont-save" ? .hide(id: id) : .seen(id: id))
+      feed.apply(kind == "dont-save" ? .hide(id: id) : .seen(id: id))
     }
     dismiss()
   }

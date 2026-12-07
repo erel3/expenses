@@ -49,7 +49,7 @@ final class RenderTests: XCTestCase {
   }
 
   func testMonthGridRenders() throws {
-    let picker = MonthPicker(month: .constant(Month(year: 2026, month: 11)), payments: Ledger.payments(Self.pushes),
+    let picker = MonthPicker(month: .constant(Month(year: 2026, month: 11)), totals: Feed(pushes: Self.pushes).totals(calendar: Self.calendar),
                              now: Self.now, calendar: Self.calendar)
     try render(picker.grid.padding(14).background(Color(nsColor: .windowBackgroundColor)), name: "month-grid")
     XCTAssertEqual(Money.compact(1_940_000), "1.9M")
@@ -133,10 +133,11 @@ final class RenderTests: XCTestCase {
     try renderWindow(RuleEditor(rule: Rule(id: "own-y", app: "Kaspi.kz", kind: "dont-save"), isNew: true) { _ in }, name: "rule-editor-dont-save")
     let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "expenses-capture/parse.js")
-    let parser = try Parser(script: String(contentsOf: script, encoding: .utf8))
+    let source = try String(contentsOf: script, encoding: .utf8)
+    let parser = try Parser(script: source)
     let unknown = #"{"app":"Kaspi.kz","body":"Оплата: 3 000 ₸\nSHOP\nДоступно: 1 ₸","subtitle":"","time":"2026-11-27T12:00:00+05:00","title":"Kaspi Gold"}"#
     let ad = #"{"app":"Halyk","body":"Tickets are on sale now.","subtitle":"","time":"2026-11-27T12:05:00+05:00","title":"🎟️ Presale is live"}"#
-    let teacher = Teacher(parser: parser, loaded: Loaded(data: unknown + "\n" + ad, edits: ""))
+    let teacher = try Teacher(script: source, loaded: Loaded(data: unknown + "\n" + ad, edits: ""))
     let notes = try parser.captured(unknown + "\n" + ad)
     try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Kaspi.kz" }!, feed: captured, teacher: teacher), name: "what-is-this")
     try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Halyk" }!, feed: captured, teacher: teacher), name: "what-is-this-ad")
@@ -146,7 +147,7 @@ final class RenderTests: XCTestCase {
     card.ownKey = "*0001"
     card.ownQuestion = true
     let asking = Feed(pushes: Self.pushes + [card], updated: Self.now)
-    asking.apply = { _ in }
+    asking.applyAll = { _ in }
     try renderWindow(ExpensesView(feed: asking, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-own-question")
     let subscribed = Feed(pushes: Self.pushes, updated: Self.now)
     subscribed.subscriptions = [

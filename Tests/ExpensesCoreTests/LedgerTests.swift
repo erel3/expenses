@@ -114,6 +114,36 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(files.edits.map(\.lastPathComponent), ["edits-Mac.json", "edits-iPhone-7f3a9c.json"])
   }
 
+  func testTheReaderReadsOffTheMainThreadOnlyWhenFilesChanged() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try Fixtures.text.write(to: folder.appending(path: "Mac-2026-7f3a9c.json"), atomically: true, encoding: .utf8)
+    let reader = Reader(parser: try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8)))
+    let first = try await reader.read(folder)
+    let reading = try XCTUnwrap(first.reading)
+    XCTAssertFalse(reading.pushes.isEmpty)
+    XCTAssertEqual(reading.uses, Ledger.uses(reading.pushes))
+    let again = try await reader.read(folder)
+    XCTAssertNil(again.reading, "nothing changed: no reparse")
+    let forced = try await reader.read(folder, force: true)
+    XCTAssertNotNil(forced.reading)
+
+    let cache = folder.appending(path: "cache/reading.json")
+    reading.cache(at: cache)
+    XCTAssertEqual(Reading.cached(at: cache)?.pushes, reading.pushes)
+    XCTAssertNil(Reading.cached(at: folder.appending(path: "none.json")))
+  }
+
+  func testTheFastTimeReadsAsTheISOFormatterDoes() {
+    for text in ["2026-12-07T13:58:00+05:00", "2024-02-29T23:59:59-03:30", "2019-11-01T00:00:00+00:00", "2000-03-01T12:00:00+14:00"] {
+      XCTAssertEqual(Push.fastTime(text), try? Date(text, strategy: .iso8601), text)
+    }
+    XCTAssertNil(Push.fastTime("2026-12-07T13:58:00Z"), "another shape: the formatter reads it")
+    XCTAssertNotNil(Push.parseTime("2026-12-07T13:58:00Z"))
+    XCTAssertNil(Push.fastTime("2026-13-07T13:58:00+05:00"))
+  }
+
   func testEachInstallWritesItsOwnFiles() {
     let folder = URL(filePath: "/tmp/Documents")
     let now = Fixtures.date("2026-12-07T12:00:00+05:00")
@@ -190,21 +220,24 @@ final class LedgerTests: XCTestCase {
     XCTAssertFalse(parser.shouldSave(ad, rules: rules + "\n" + dontSave))
   }
 
-  func testWhatIsThisMakesARuleAndPreviewsIt() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+  @MainActor
+  func testWhatIsThisMakesARuleAndPreviewsIt() async throws {
+    let script = try String(contentsOf: Fixtures.parseJS, encoding: .utf8)
+    let parser = try Parser(script: script)
     let line = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Оплата: 3 000 ₸\nSHOP\nДоступно: 1 ₸"}"#,
                                         at: Fixtures.date("2026-12-07T12:00:00+05:00"))
     let reaction = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Name N.: ❤️"}"#,
                                             at: Fixtures.date("2026-12-07T12:05:00+05:00"))
     let data = Fixtures.text + "\n" + line + "\n" + reaction
-    let teacher = Teacher(parser: parser, loaded: Loaded(data: data, edits: ""))
+    let teacher = try Teacher(script: script, loaded: Loaded(data: data, edits: ""))
     let push = try XCTUnwrap(try parser.captured(data).first { $0.body.hasPrefix("Оплата") })
     let amounts = teacher.amounts(in: push)
     XCTAssertEqual(amounts.map(\.value), [3000, 1], "the amount and the balance are offered")
     let rule = try XCTUnwrap(teacher.suggest(push, kind: "payment", id: "own-t", amount: amounts[0].at, merchant: .line(1)))
     XCTAssertEqual(rule.amount, Rule.Amount(after: "Оплата:"))
     XCTAssertEqual(rule.merchant, Rule.Merchant(lineAfter: "Оплата:"))
-    let preview = try XCTUnwrap(teacher.preview(rule))
+    let previewed = await teacher.preview(rule)
+    let preview = try XCTUnwrap(previewed)
     XCTAssertEqual(preview.count, 1)
     XCTAssertEqual(preview.taken.first?.merchant, "SHOP")
     XCTAssertEqual(preview.months.first, RulePreview.Month(month: "2026-12", kzt: 3000, count: 1))
@@ -213,7 +246,8 @@ final class LedgerTests: XCTestCase {
     let heart = try XCTUnwrap(try parser.captured(data).first { $0.body.hasPrefix("Name") })
     XCTAssertEqual(teacher.suggest(heart, kind: "ignore", id: "own-h", amount: nil, merchant: nil)?.when?.body?.starts, .init(["Name N.: ❤️"]))
     let broad = Rule(id: "own-gold", app: "Kaspi", kind: "ignore", when: .init(title: .init(starts: .init(["Kaspi Gold"]))))
-    XCTAssertEqual(teacher.preview(broad)?.months, [], "no payment leaves spending")
+    let broadPreview = await teacher.preview(broad)
+    XCTAssertEqual(broadPreview?.months, [], "no payment leaves spending")
   }
 
   func testASecurityCodeIsNeverSavedAndCashbackIsIgnored() throws {

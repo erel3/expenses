@@ -15,7 +15,7 @@ struct NotificationsView: View {
 
   /// What no rule took and nobody looked at: the tab's badge.
   @MainActor static func notHandled(_ feed: Feed) -> [Push] {
-    let uses = Ledger.uses(feed.pushes)
+    let uses = feed.uses
     return notifications(feed).filter { use(of: $0, in: uses) == .unused }
   }
 
@@ -24,11 +24,13 @@ struct NotificationsView: View {
   }
 
   var body: some View {
-    let uses = Ledger.uses(feed.pushes)
+    let uses = feed.uses
     let byApp = Dictionary(grouping: Self.notifications(feed), by: \.app)
     let apps = byApp.keys.sorted { (byApp[$0]?.count ?? 0) > (byApp[$1]?.count ?? 0) }
     return Group {
-      if apps.isEmpty {
+      if apps.isEmpty, feed.isReading {
+        ProgressView("Reading notifications…")
+      } else if apps.isEmpty {
         ContentUnavailableView("No notifications yet", systemImage: "bell",
                                description: Text("Every bank notification Log Payment saves shows here."))
       } else {
@@ -85,7 +87,7 @@ struct AppNotifications: View {
   @State private var teaching: Push?
 
   var body: some View {
-    let uses = Ledger.uses(feed.pushes)
+    let uses = feed.uses
     let open = pushes.filter { NotificationsView.use(of: $0, in: uses) == .unused }
     let rules = feed.rules.filter { $0.isFor(app: app) }
     return List {
@@ -105,8 +107,8 @@ struct AppNotifications: View {
             Spacer()
             // Ads and the like: looked at, nothing to do. Unlike Hide, never touches money: a rule
             // made later still reads them.
-            if feed.apply != nil {
-              Button("Mark All Seen") { for id in open.compactMap(\.id) { feed.apply?(.seen(id: id)) } }
+            if feed.canCorrect {
+              Button("Mark All Seen") { feed.apply(open.compactMap(\.id).map { Correction.seen(id: $0) }) }
                 .font(.caption)
                 .buttonStyle(.borderless)
             }
@@ -150,11 +152,11 @@ struct AppNotifications: View {
     .opacity(use == .hidden ? 0.45 : 1)
     // Only what reparse listed: a repeat or a push the statement replaced is not there.
     .contextMenu {
-      if feed.apply != nil, let id = push.id {
+      if feed.canCorrect, let id = push.id {
         if canTeach, use != .repeated { Button("What Is This?…") { teaching = push } }
-        if use == .unused { Button("Seen, Nothing to Do") { feed.apply?(.seen(id: id)) } }
-        if use == .seen { Button("Not Seen") { feed.apply?(.unseen(id: id)) } }
-        if use == .hidden { Button("Unhide") { feed.apply?(.unhide(id: id)) } }
+        if use == .unused { Button("Seen, Nothing to Do") { feed.apply(.seen(id: id)) } }
+        if use == .seen { Button("Not Seen") { feed.apply(.unseen(id: id)) } }
+        if use == .hidden { Button("Unhide") { feed.apply(.unhide(id: id)) } }
       }
     }
   }

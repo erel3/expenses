@@ -80,7 +80,7 @@ public enum ICloud {
     folder.appending(path: "rules-\(device)-\(id).json")
   }
 
-  public struct Files: Equatable {
+  public struct Files: Equatable, Sendable {
     public var data: [URL]
     public var edits: [URL]
     public var rules: [URL] = []

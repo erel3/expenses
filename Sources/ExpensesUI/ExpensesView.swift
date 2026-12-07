@@ -5,7 +5,12 @@ import SwiftUI
 /// What the window shows; the app replaces `pushes` whenever the phone's file changes.
 @MainActor @Observable
 public final class Feed {
-  public var pushes: [Push]
+  public var pushes: [Push] {
+    didSet { index = nil }
+  }
+  /// Pushes by month in one calendar's time zone, made once per read: a redraw then touches one
+  /// month, not every push (12 000 dates).
+  @ObservationIgnored private var index: (calendar: Calendar, months: [Month: [Push]])?
   /// Why the last read failed, shown in the window's footer; nil when it worked.
   public var problem: String?
   public var updated: Date?
@@ -15,8 +20,13 @@ public final class Feed {
   public var subscriptions: [Subscription] = []
   /// Every push as captured, newest first (parse.js `captured`): the Notifications tab.
   public var captured: [Push] = []
-  /// Saves a correction (the app appends it to its edits file and reads again); nil: read only.
-  @ObservationIgnored public var apply: ((Correction) -> Void)?
+  /// What became of each captured notification, by id: worked out once per read.
+  public var uses: [String: Ledger.Use] = [:]
+  /// A read is running (the first one at launch shows a loader while nothing is cached).
+  public var isReading = false
+  /// Saves corrections (the app appends them to its edits file and reads again, once); nil: read only.
+  @ObservationIgnored public var applyAll: (([Correction]) -> Void)?
+  public var canCorrect: Bool { applyAll != nil }
   /// Saves a payment typed in (appended to the app's data file); nil: no Add button.
   @ObservationIgnored public var add: ((ManualEntry) -> Void)?
   /// Every rule (parse.js `ruleList`): own ones first, each with its switch.
@@ -32,6 +42,51 @@ public final class Feed {
     self.problem = problem
     self.updated = updated
     self.categories = categories
+    uses = Ledger.uses(pushes)
+  }
+
+  /// Every push of a month (payments, hidden ones, greyed ones: the caller filters).
+  public func pushes(in month: Month, calendar: Calendar) -> [Push] {
+    months(calendar)[month] ?? []
+  }
+
+  /// What was spent each month, for the month picker.
+  public func totals(calendar: Calendar) -> [Month: Double] {
+    months(calendar).compactMapValues { pushes in
+      let payments = Ledger.payments(pushes)
+      return payments.isEmpty ? nil : Ledger.total(payments)
+    }
+  }
+
+  private func months(_ calendar: Calendar) -> [Month: [Push]] {
+    if let index, index.calendar == calendar { return index.months }
+    let months = Dictionary(grouping: pushes.filter { $0.date != nil }) { Month($0.date!, calendar: calendar) }
+    index = (calendar, months)
+    return months
+  }
+
+  public func apply(_ correction: Correction) { apply([correction]) }
+
+  /// Seen / not seen show at once; the read that follows confirms them.
+  public func apply(_ corrections: [Correction]) {
+    for correction in corrections {
+      switch correction {
+      case .seen(let id) where uses[id] == .unused: uses[id] = .seen
+      case .unseen(let id) where uses[id] == .seen: uses[id] = .unused
+      default: break
+      }
+    }
+    applyAll?(corrections)
+  }
+
+  /// What a read worked out (or the cache of the last one).
+  public func show(_ reading: Reading) {
+    pushes = reading.pushes
+    captured = reading.captured
+    subscriptions = reading.subscriptions
+    rules = reading.rules
+    categories = reading.categories
+    uses = reading.uses
   }
 }
 
@@ -122,20 +177,20 @@ public struct ExpensesView<Settings: View>: View {
   /// pull anywhere is the one refresh, and nothing scrolls on its own (the chips once sat in their
   /// own scroll view, which iOS gave a second pull-to-refresh and let drag every way).
   private var payments: some View {
-    let all = Ledger.payments(feed.pushes)
-    let inMonth = Ledger.inMonth(all, month, calendar: calendar)
+    let monthPushes = feed.pushes(in: month, calendar: calendar)
+    let inMonth = Ledger.payments(monthPushes)
     let totals = Ledger.byCategory(inMonth)
-    let hiddenInMonth = Ledger.inMonth(Ledger.payments(feed.pushes, includingHidden: true), month, calendar: calendar)
+    let hiddenInMonth = Ledger.payments(monthPushes, includingHidden: true)
       .filter(\.isHidden)
     // Salary, own moves: in the list, greyed, out of every total (owner: "shown in whole list").
-    let greyed = Ledger.inMonth(Ledger.notSpending(feed.pushes), month, calendar: calendar)
+    let greyed = Ledger.notSpending(monthPushes)
     let listed = (showHidden ? (inMonth + hiddenInMonth) : inMonth) + (category == nil ? greyed : [])
     let shown = category.map { picked in listed.filter { $0.shownCategory == picked } } ?? listed
     return List {
       Section {
         VStack(alignment: .leading, spacing: 12) {
           HStack(alignment: .firstTextBaseline) {
-            MonthPicker(month: $month, payments: all, now: now, calendar: calendar)
+            MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
             Spacer()
             Text(Money.tenge(Ledger.total(shown))).font(.title.bold().monospacedDigit())
           }
@@ -149,13 +204,16 @@ public struct ExpensesView<Settings: View>: View {
           }
           status
           // One card at a time, the most money first; every answer is a correction like any other.
-          if feed.apply != nil, let question = Ledger.ownQuestions(feed.pushes).first {
+          if feed.canCorrect, let question = Ledger.ownQuestions(feed.pushes).first {
             ownQuestion(question)
           }
         }
         .listRowSeparator(.hidden)
       }
-      if shown.isEmpty {
+      if shown.isEmpty, feed.isReading, feed.pushes.isEmpty {
+        // The first read, nothing cached yet: seconds on an iPhone.
+        ProgressView("Reading payments…").frame(maxWidth: .infinity).padding(.vertical, 40).listRowSeparator(.hidden)
+      } else if shown.isEmpty {
         ContentUnavailableView("No payments", systemImage: "creditcard",
                                description: Text("Nothing was spent in \(Dates.monthName(month, calendar: calendar)) yet."))
           .listRowSeparator(.hidden)
@@ -192,7 +250,7 @@ public struct ExpensesView<Settings: View>: View {
       Button("Cancel", role: .cancel) { fixing = nil }
       Button("Save") {
         let value = Double(amountText.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: "."))
-        if let fixing, let id = fixing.id, let value { feed.apply?(.amount(id: id, value: value)) }
+        if let fixing, let id = fixing.id, let value { feed.apply(.amount(id: id, value: value)) }
         fixing = nil
       }
     } message: {
@@ -220,8 +278,8 @@ public struct ExpensesView<Settings: View>: View {
         .font(.caption)
         .foregroundStyle(.secondary)
       HStack {
-        Button("Mine, not spending") { feed.apply?(.own(value: question.key)) }
-        Button("Not mine") { feed.apply?(.notOwn(value: question.key)) }
+        Button("Mine, not spending") { feed.apply(.own(value: question.key)) }
+        Button("Not mine") { feed.apply(.notOwn(value: question.key)) }
       }
       .buttonStyle(.bordered) // two buttons in one list row: each its own tap on the iPhone
     }
@@ -240,9 +298,9 @@ public struct ExpensesView<Settings: View>: View {
     if everyPayment, let merchant = push.merchant, !merchant.isEmpty {
       // The name as it recurs ("SPOTIFY", not "Spotify P4940B0AF8"): it covers the next invoice too.
       let key = push.recurring.flatMap { $0.isEmpty ? nil : $0 } ?? merchant.uppercased()
-      feed.apply?(.merchantCategory(merchant: key, value: value))
+      feed.apply(.merchantCategory(merchant: key, value: value))
     } else if let id = push.id {
-      feed.apply?(.category(id: id, value: value))
+      feed.apply(.category(id: id, value: value))
     }
   }
 
@@ -250,7 +308,7 @@ public struct ExpensesView<Settings: View>: View {
   /// choice is a correction line, hiding included (undone by Unhide).
   @ViewBuilder
   private func corrections(_ push: Push) -> some View {
-    if feed.apply != nil, push.id != nil {
+    if feed.canCorrect, push.id != nil {
       ForEach([false, true], id: \.self) { every in
         if !every || !(push.merchant ?? "").isEmpty {
           Menu(every ? "Category for every \(merchantName(push))" : "Category for this payment") {
@@ -271,16 +329,16 @@ public struct ExpensesView<Settings: View>: View {
       }
       if push.transfer == true, let key = push.ownKey {
         if push.kind == "own" {
-          Button("Not my own account (spending)") { feed.apply?(.notOwn(value: key)) }
+          Button("Not my own account (spending)") { feed.apply(.notOwn(value: key)) }
         } else {
-          Button("My own account (not spending)") { feed.apply?(.own(value: key)) }
+          Button("My own account (not spending)") { feed.apply(.own(value: key)) }
         }
       }
       if let key = push.recurring, !key.isEmpty {
         if feed.subscriptions.contains(where: { $0.key == key }) {
-          Button("Not a subscription") { feed.apply?(.subscription(merchant: key, yes: false)) }
+          Button("Not a subscription") { feed.apply(.subscription(merchant: key, yes: false)) }
         } else {
-          Button("A subscription") { feed.apply?(.subscription(merchant: key, yes: true)) }
+          Button("A subscription") { feed.apply(.subscription(merchant: key, yes: true)) }
         }
       }
       Button("Fix amount…") {
@@ -289,9 +347,9 @@ public struct ExpensesView<Settings: View>: View {
       }
       Divider()
       if push.isHidden {
-        Button("Unhide") { if let id = push.id { feed.apply?(.unhide(id: id)) } }
+        Button("Unhide") { if let id = push.id { feed.apply(.unhide(id: id)) } }
       } else {
-        Button("Hide", role: .destructive) { if let id = push.id { feed.apply?(.hide(id: id)) } }
+        Button("Hide", role: .destructive) { if let id = push.id { feed.apply(.hide(id: id)) } }
       }
     }
   }
@@ -408,8 +466,8 @@ public struct ExpensesView<Settings: View>: View {
     .buttonStyle(.plain)
     .opacity(sub.isStopped ? 0.55 : 1)
     .contextMenu {
-      if feed.apply != nil {
-        Button("Not a subscription") { feed.apply?(.subscription(merchant: sub.key, yes: false)) }
+      if feed.canCorrect {
+        Button("Not a subscription") { feed.apply(.subscription(merchant: sub.key, yes: false)) }
       }
     }
   }
@@ -418,6 +476,8 @@ public struct ExpensesView<Settings: View>: View {
     Group {
       if let problem = feed.problem {
         Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+      } else if feed.isReading {
+        Label("Reading…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
       } else if let updated = feed.updated {
         Text("Read \(updated.formatted(date: .omitted, time: .shortened)) · \(Ledger.payments(feed.pushes).count) payments")
           .foregroundStyle(.secondary)
@@ -480,19 +540,15 @@ struct FlowLayout: Layout {
 /// the title opens a grid: years, then their twelve months, each with what was spent.
 struct MonthPicker: View {
   @Binding var month: Month
-  let payments: [Push]
+  /// What was spent each month that has payments (`Feed.totals`).
+  let totals: [Month: Double]
   let now: Date
   let calendar: Calendar
   @State private var open = false
   @State private var year = 0
 
   private var current: Month { Month(now, calendar: calendar) }
-  private var first: Month { Ledger.months(payments, now: now, calendar: calendar).last ?? current }
-
-  private var totals: [Month: Double] {
-    Dictionary(grouping: payments) { push in push.date.map { Month($0, calendar: calendar) } ?? current }
-      .mapValues(Ledger.total)
-  }
+  private var first: Month { min(totals.keys.min() ?? current, current) }
 
   var body: some View {
     HStack(spacing: 4) {
@@ -518,8 +574,7 @@ struct MonthPicker: View {
   private var shownYear: Int { year == 0 ? month.year : year }
 
   var grid: some View {
-    let totals = self.totals
-    return VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 12) {
       FlowLayout(spacing: 6) {
         ForEach(Array(first.year...current.year), id: \.self) { candidate in
           Button(String(candidate)) { year = candidate }

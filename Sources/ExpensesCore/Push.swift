@@ -91,6 +91,34 @@ public struct Push: Codable, Hashable, Sendable {
   public var shownCategory: String { (category ?? "").isEmpty ? "other" : category! }
 
   public static func parseTime(_ text: String) -> Date? {
-    try? Date(text, strategy: .iso8601)
+    fastTime(text) ?? (try? Date(text, strategy: .iso8601))
+  }
+
+  /// "2026-12-07T13:58:00+05:00", the one shape the apps and parse.js write, read with integer
+  /// math: the ISO formatter is far slower, and the window reads 12 000 times per redraw.
+  static func fastTime(_ text: String) -> Date? {
+    let bytes = Array(text.utf8)
+    guard bytes.count == 25, bytes[4] == 45, bytes[7] == 45, bytes[10] == 84, bytes[13] == 58, bytes[16] == 58,
+          bytes[19] == 43 || bytes[19] == 45, bytes[22] == 58 else { return nil }
+    func number(_ from: Int, _ count: Int) -> Int? {
+      var value = 0
+      for byte in bytes[from..<from + count] {
+        guard byte >= 48, byte <= 57 else { return nil }
+        value = value * 10 + Int(byte - 48)
+      }
+      return value
+    }
+    guard var year = number(0, 4), let month = number(5, 2), let day = number(8, 2), let hour = number(11, 2),
+          let minute = number(14, 2), let second = number(17, 2), let offsetHours = number(20, 2),
+          let offsetMinutes = number(23, 2), (1...12).contains(month), (1...31).contains(day) else { return nil }
+    // Days since 1970-01-01 (Howard Hinnant's days_from_civil).
+    year -= month <= 2 ? 1 : 0
+    let era = (year >= 0 ? year : year - 399) / 400
+    let yearOfEra = year - era * 400
+    let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+    let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+    let days = era * 146_097 + dayOfEra - 719_468
+    let offset = (offsetHours * 3600 + offsetMinutes * 60) * (bytes[19] == 45 ? -1 : 1)
+    return Date(timeIntervalSince1970: TimeInterval(days * 86_400 + hour * 3600 + minute * 60 + second - offset))
   }
 }

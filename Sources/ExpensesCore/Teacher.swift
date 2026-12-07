@@ -1,14 +1,26 @@
 import Foundation
 
 /// "What is this?": a rule made from one notification and what it would do, over the texts of the
-/// last read. One per read; the apps hand it to the window.
+/// last read. One per read; the apps hand it to the window. Its own parsers: the Reader's is busy
+/// off the main thread, and a preview (two full reparses) runs off it too.
+@MainActor
 public final class Teacher {
-  let parser: Parser
-  let loaded: Loaded
+  private let loaded: Loaded
+  private let given: Parser?
+  private lazy var parser: Parser? = given ?? (try? Parser())
+  private let previewer: Previewer
 
-  public init(parser: Parser, loaded: Loaded) {
-    self.parser = parser
+  public init(loaded: Loaded) {
     self.loaded = loaded
+    given = nil
+    previewer = Previewer(script: nil, loaded: loaded)
+  }
+
+  /// Tests: parse.js from the workspace, not the app bundle.
+  public init(script: String, loaded: Loaded) throws {
+    self.loaded = loaded
+    given = try Parser(script: script)
+    previewer = Previewer(script: script, loaded: loaded)
   }
 
   /// An amount in a notification's body: `at` is where it starts (what `suggest` takes).
@@ -26,17 +38,33 @@ public final class Teacher {
   }
 
   public func amounts(in push: Push) -> [Amount] {
-    (try? parser.amounts(in: push)) ?? []
+    (try? parser?.amounts(in: push)) ?? []
   }
 
   public func suggest(_ push: Push, kind: String, id: String, amount: Int?, merchant: MerchantPick?) -> Rule? {
-    try? parser.suggestRule(push, kind: kind, id: id, amount: amount, merchant: merchant)
+    (try? parser?.suggestRule(push, kind: kind, id: id, amount: amount, merchant: merchant)) ?? nil
   }
 
-  // ponytail: two full reparses on the main thread (~0.3 s on a Mac for 12 000 lines); move off the
-  // main thread if the iPhone stutters.
-  public func preview(_ rule: Rule) -> RulePreview? {
-    try? parser.previewRule(rule, data: loaded.data, edits: loaded.edits, rules: loaded.rules)
+  /// Two full reparses: seconds on an iPhone, so never on the main thread.
+  public func preview(_ rule: Rule) async -> RulePreview? {
+    await previewer.preview(rule)
+  }
+}
+
+/// Runs previews one at a time on its own parser, made on first use.
+actor Previewer {
+  private var parser: Parser?
+  private let script: String?
+  private let loaded: Loaded
+
+  init(script: String?, loaded: Loaded) {
+    self.script = script
+    self.loaded = loaded
+  }
+
+  func preview(_ rule: Rule) -> RulePreview? {
+    if parser == nil { parser = try? script.map(Parser.init(script:)) ?? Parser() }
+    return (try? parser?.previewRule(rule, data: loaded.data, edits: loaded.edits, rules: loaded.rules)) ?? nil
   }
 }
 

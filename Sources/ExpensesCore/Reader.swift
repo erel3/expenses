@@ -1,0 +1,76 @@
+import Foundation
+
+/// Everything one read gives the apps, worked out off the main thread; also what the app shows at
+/// launch until the first read is done (`Reading.cached`).
+public struct Reading: Codable, Sendable {
+  public var pushes: [Push]
+  /// Every notification as captured, newest first (parse.js `captured`).
+  public var captured: [Push]
+  public var subscriptions: [Subscription]
+  public var rules: [Rule]
+  public var categories: [String]
+  /// What became of each captured notification, by id (`Ledger.uses`): worked out once per read,
+  /// not on every redraw.
+  public var uses: [String: Ledger.Use]
+
+  /// The last reading, saved for the next launch (Caches: the files in iCloud stay the truth).
+  public static var cacheURL: URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appending(path: "com.akim.expenses").appending(path: "reading.json")
+  }
+
+  public static func cached(at url: URL = cacheURL) -> Reading? {
+    guard let data = try? Data(contentsOf: url) else { return nil }
+    return try? JSONDecoder().decode(Reading.self, from: data)
+  }
+
+  public func cache(at url: URL = cacheURL) {
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? JSONEncoder().encode(self).write(to: url, options: .atomic)
+  }
+}
+
+/// Reads the container's files and runs parse.js over them on its own (never the main thread):
+/// on an iPhone JavaScriptCore has no JIT, and a read of every file takes seconds. Reads one at a
+/// time, in the order asked.
+public actor Reader {
+  private let parser: Parser
+  private var last: Loaded?
+
+  public init() throws {
+    parser = try Parser()
+  }
+
+  init(parser: Parser) {
+    self.parser = parser
+  }
+
+  public struct Outcome: Sendable {
+    public let files: ICloud.Files
+    public let loaded: Loaded
+    /// nil: the files are the same as at the last read.
+    public let reading: Reading?
+  }
+
+  /// Every file in `folder`; `force` reads even when nothing changed (after a statement import).
+  public func read(_ folder: URL, force: Bool = false) throws -> Outcome {
+    let files = ICloud.files(in: folder)
+    let loaded = try Library.load(files)
+    guard force || loaded != last else { return Outcome(files: files, loaded: loaded, reading: nil) }
+    let reading = try read(loaded)
+    last = loaded
+    return Outcome(files: files, loaded: loaded, reading: reading)
+  }
+
+  func read(_ loaded: Loaded) throws -> Reading {
+    let pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
+    return Reading(
+      pushes: pushes,
+      captured: (try? parser.captured(loaded.data, rules: loaded.rules)) ?? [],
+      subscriptions: (try? parser.subscriptions()) ?? [],
+      rules: (try? parser.rules(loaded.rules)) ?? [],
+      categories: parser.categories(edits: loaded.edits),
+      uses: Ledger.uses(pushes)
+    )
+  }
+}

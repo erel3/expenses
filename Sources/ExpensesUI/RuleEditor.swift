@@ -103,7 +103,7 @@ struct RuleEditor: View {
   enum Match: String, CaseIterable { case none = "Any", starts = "Starts with", contains = "Contains", line = "Has a line starting with" }
   enum MerchantWhere: String, CaseIterable { case lineAfter = "The line after", titleAfter = "The title after", title = "The title" }
 
-  struct Field {
+  struct Field: Equatable {
     var match: Match = .none
     var text = ""
 

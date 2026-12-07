@@ -63,6 +63,6 @@ struct RootView: View {
     } message: {
       Text(imported ?? "")
     }
-    .refreshable { model.read() }
+    .refreshable { await model.refresh() }
   }
 }

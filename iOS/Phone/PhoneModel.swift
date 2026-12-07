@@ -18,14 +18,19 @@ final class PhoneModel {
   /// The container's Documents folder, once iCloud handed it over.
   @ObservationIgnored private var folder: URL?
   @ObservationIgnored private var resolving: Task<Void, Never>?
-  @ObservationIgnored private let parser: Result<Parser, Error> = Result { try Parser() }
-  @ObservationIgnored private var lastLoaded: Loaded?
+  @ObservationIgnored private let reader: Result<Reader, Error> = Result { try Reader() }
+  @ObservationIgnored private var reads = 0
   /// The last read's notification update: Log Payment waits for it, or iOS may suspend the app
   /// before the reminders are scheduled.
   @ObservationIgnored private(set) var notifying: Task<Void, Never>?
 
   private init() {
-    feed.apply = { [weak self] correction in self?.write { try correction.append(to: ICloud.editsFile(in: $0)) } }
+    // The last reading at once (no empty screen while the first read runs, seconds on an iPhone).
+    if let cached = Reading.cached() { feed.show(cached) }
+    feed.applyAll = { [weak self] corrections in
+      // Many at once (Mark All Seen): every line written, then one read.
+      self?.write { folder in for correction in corrections { try correction.append(to: ICloud.editsFile(in: folder)) } }
+    }
     feed.add = { [weak self] entry in self?.write { try ICloud.append(entry.line, to: ICloud.dataFile(in: $0)) } }
     feed.changeRule = { [weak self] change in self?.write { try change.append(to: ICloud.rulesFile(in: $0)) } }
   }
@@ -48,7 +53,7 @@ final class PhoneModel {
 
   /// Kaspi Gold statements picked in Files or shared from another app, into the container.
   func importStatements(_ pdfs: [URL]) -> String {
-    guard case .success(let parser) = parser else { return "parse.js is missing" }
+    guard let parser = try? Parser() else { return "parse.js is missing" }
     guard let folder else { return "Turn on iCloud Drive for Expenses first" }
     let reports = pdfs.map { pdf in
       let scoped = pdf.startAccessingSecurityScopedResource()
@@ -60,7 +65,6 @@ final class PhoneModel {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
       }
     }
-    lastLoaded = nil
     read()
     return reports.joined(separator: "\n")
   }
@@ -70,11 +74,17 @@ final class PhoneModel {
     if folder == nil {
       folder = await Task.detached { ICloud.documents }.value
     }
-    read()
+    await readNow()
     await notifying?.value
   }
 
+  /// Reads in the background (the Reader, off the main thread); the screen keeps what it shows
+  /// until the new reading is there.
   func read() {
+    Task { await readNow() }
+  }
+
+  private func readNow() async {
     guard let folder else {
       guard resolving == nil else { return }
       resolving = Task {
@@ -83,44 +93,43 @@ final class PhoneModel {
         if folder == nil {
           feed.problem = "Turn on iCloud Drive for Expenses (Settings → your name → iCloud → Saved to iCloud)"
         } else {
-          read()
+          await readNow()
         }
       }
       return
     }
-    let parser: Parser
-    switch self.parser {
-    case .success(let value): parser = value
+    let reader: Reader
+    switch self.reader {
+    case .success(let value): reader = value
     case .failure(let error):
       feed.problem = "\(error)"
       return
     }
-    let files = ICloud.files(in: folder)
-    needsSetup = !files.data.contains { $0.lastPathComponent.hasPrefix("\(ICloud.device)-") }
-    let loaded: Loaded
+    reads += 1
+    feed.isReading = true
+    defer {
+      reads -= 1
+      feed.isReading = reads > 0
+    }
+    let outcome: Reader.Outcome
     do {
-      loaded = try Library.load(files)
+      outcome = try await reader.read(folder)
     } catch {
       feed.problem = error.localizedDescription
       return
     }
+    needsSetup = !outcome.files.data.contains { $0.lastPathComponent.hasPrefix("\(ICloud.device)-") }
     feed.updated = .now
-    do {
-      if loaded != lastLoaded {
-        feed.pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
-        feed.categories = parser.categories(edits: loaded.edits)
-        feed.subscriptions = (try? parser.subscriptions()) ?? []
-        feed.captured = (try? parser.captured(loaded.data, rules: loaded.rules)) ?? []
-        feed.rules = (try? parser.rules(loaded.rules)) ?? []
-        feed.teacher = Teacher(parser: parser, loaded: loaded)
-        lastLoaded = loaded
-      }
-      feed.problem = files.data.isEmpty ? "No payments yet: add one, or set up automatic capture" : nil
-      handToWidget(feed.pushes)
-      notify()
-    } catch {
-      feed.problem = "\(error)"
+    if let reading = outcome.reading {
+      feed.show(reading)
+      feed.teacher = Teacher(loaded: outcome.loaded)
+      Task.detached(priority: .utility) { reading.cache() }
+    } else if feed.teacher == nil {
+      feed.teacher = Teacher(loaded: outcome.loaded)
     }
+    feed.problem = outcome.files.data.isEmpty ? "No payments yet: add one, or set up automatic capture" : nil
+    handToWidget(feed.pushes)
+    notify()
   }
 
   /// As on the Mac: the heartbeat is written every read, a reload is asked for only when the
