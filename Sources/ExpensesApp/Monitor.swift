@@ -140,6 +140,7 @@ final class Monitor {
       feed.subscriptions = (try? parser.subscriptions()) ?? []
       feed.captured = (try? parser.captured(loaded.data, rules: loaded.rules)) ?? []
       feed.rules = (try? parser.rules(loaded.rules)) ?? []
+      feed.teacher = Teacher(parser: parser, loaded: loaded)
       feed.problem = nil
       handToWidget(pushes)
       notify()

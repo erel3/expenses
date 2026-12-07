@@ -23,6 +23,8 @@ public final class Feed {
   public var rules: [Rule] = []
   /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
   @ObservationIgnored public var changeRule: ((RuleChange) -> Void)?
+  /// Makes and previews rules from a notification over the last read; nil: no "What is this?".
+  @ObservationIgnored public var teacher: Teacher?
 
   public init(pushes: [Push] = [], problem: String? = nil, updated: Date? = nil,
               categories: [String] = ["food", "transport", "subscriptions", "other"]) {

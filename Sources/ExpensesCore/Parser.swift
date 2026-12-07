@@ -24,7 +24,6 @@ public final class Parser {
   private let subscriptionsFunction: JSValue
   private let capturedFunction: JSValue
   private let shouldSaveFunction: JSValue
-  private let ruleListFunction: JSValue
   /// The last reparse's result and corrections, still in JavaScript: what `subscriptions` reads.
   private var last: (pushes: JSValue, edits: String)?
 
@@ -44,7 +43,6 @@ public final class Parser {
     self.subscriptionsFunction = context.objectForKeyedSubscript("subscriptions")
     self.capturedFunction = context.objectForKeyedSubscript("captured")
     self.shouldSaveFunction = context.objectForKeyedSubscript("shouldSave")
-    self.ruleListFunction = context.objectForKeyedSubscript("ruleList")
   }
 
   /// The parse.js `just app` copies into the bundle's Resources.
@@ -93,14 +91,48 @@ public final class Parser {
 
   /// Every rule, own ones first, each with its switch and what its example reads.
   public func rules(_ rules: String = "") throws -> [Rule] {
-    guard !ruleListFunction.isUndefined else { return [] }
+    try call("ruleList", [rules]) ?? []
+  }
+
+  /// The amounts a notification holds, for "What is this?" to offer.
+  public func amounts(in push: Push) throws -> [Teacher.Amount] {
+    try call("amountsIn", [Self.note(push)]) ?? []
+  }
+
+  /// A rule made from one notification (parse.js `suggestRule`); nil when nothing stable is left
+  /// to recognise it by. `merchant`: nil, "title", or a body line number.
+  public func suggestRule(_ push: Push, kind: String, id: String, amount: Int?, merchant: Teacher.MerchantPick?) throws -> Rule? {
+    var picks: [String: Any] = ["id": id]
+    if let amount { picks["amount"] = amount }
+    switch merchant {
+    case .title: picks["merchant"] = "title"
+    case .line(let line): picks["merchant"] = line
+    case nil: break
+    }
+    return try call("suggestRule", [Self.note(push), kind, picks])
+  }
+
+  /// What `rule` would read among everything captured, and the spending it would move by month.
+  public func previewRule(_ rule: Rule, data: String, edits: String, rules: String) throws -> RulePreview? {
+    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rule.stored))
+    return try call("previewRule", [data, edits, rules, encoded])
+  }
+
+  private static func note(_ push: Push) -> [String: String] {
+    ["app": push.app, "title": push.title, "body": push.body]
+  }
+
+  /// A parse.js function called with `arguments`, its result decoded; nil for undefined or null.
+  private func call<T: Decodable>(_ name: String, _ arguments: [Any]) throws -> T? {
+    let function = context.objectForKeyedSubscript(name)
+    guard let function, !function.isUndefined else { return nil }
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
-    let result = ruleListFunction.call(withArguments: [rules])
+    let result = function.call(withArguments: arguments)
     let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
-    guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
-    return try JSONDecoder().decode([Rule].self, from: data)
+    guard let json, json.isString, let data = json.toString().data(using: .utf8), json.toString() != "null" else { return nil }
+    return try JSONDecoder().decode(T.self, from: data)
   }
 
   /// The subscriptions among the last `reparse`'s payments, coming next first; none before one.

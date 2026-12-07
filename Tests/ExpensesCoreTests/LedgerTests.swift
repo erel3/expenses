@@ -190,6 +190,32 @@ final class LedgerTests: XCTestCase {
     XCTAssertFalse(parser.shouldSave(ad, rules: rules + "\n" + dontSave))
   }
 
+  func testWhatIsThisMakesARuleAndPreviewsIt() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let line = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Оплата: 3 000 ₸\nSHOP\nДоступно: 1 ₸"}"#,
+                                        at: Fixtures.date("2026-12-07T12:00:00+05:00"))
+    let reaction = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Name N.: ❤️"}"#,
+                                            at: Fixtures.date("2026-12-07T12:05:00+05:00"))
+    let data = Fixtures.text + "\n" + line + "\n" + reaction
+    let teacher = Teacher(parser: parser, loaded: Loaded(data: data, edits: ""))
+    let push = try XCTUnwrap(try parser.captured(data).first { $0.body.hasPrefix("Оплата") })
+    let amounts = teacher.amounts(in: push)
+    XCTAssertEqual(amounts.map(\.value), [3000, 1], "the amount and the balance are offered")
+    let rule = try XCTUnwrap(teacher.suggest(push, kind: "payment", id: "own-t", amount: amounts[0].at, merchant: .line(1)))
+    XCTAssertEqual(rule.amount, Rule.Amount(after: "Оплата:"))
+    XCTAssertEqual(rule.merchant, Rule.Merchant(lineAfter: "Оплата:"))
+    let preview = try XCTUnwrap(teacher.preview(rule))
+    XCTAssertEqual(preview.count, 1)
+    XCTAssertEqual(preview.taken.first?.merchant, "SHOP")
+    XCTAssertEqual(preview.months.first, RulePreview.Month(month: "2026-12", kzt: 3000, count: 1))
+
+    // An Ignore as broad as the title "Kaspi Gold" never takes a purchase out of spending.
+    let heart = try XCTUnwrap(try parser.captured(data).first { $0.body.hasPrefix("Name") })
+    XCTAssertEqual(teacher.suggest(heart, kind: "ignore", id: "own-h", amount: nil, merchant: nil)?.when?.body?.starts, .init(["Name N.: ❤️"]))
+    let broad = Rule(id: "own-gold", app: "Kaspi", kind: "ignore", when: .init(title: .init(starts: .init(["Kaspi Gold"]))))
+    XCTAssertEqual(teacher.preview(broad)?.months, [], "no payment leaves spending")
+  }
+
   func testASecurityCodeIsNeverSavedAndCashbackIsIgnored() throws {
     let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
     let code = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Вы совершаете платеж в SHOP 1 500 ₸\nКод: 000000"}"#)

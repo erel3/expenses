@@ -112,6 +112,7 @@ final class PhoneModel {
         feed.subscriptions = (try? parser.subscriptions()) ?? []
         feed.captured = (try? parser.captured(loaded.data, rules: loaded.rules)) ?? []
         feed.rules = (try? parser.rules(loaded.rules)) ?? []
+        feed.teacher = Teacher(parser: parser, loaded: loaded)
         lastLoaded = loaded
       }
       feed.problem = files.data.isEmpty ? "No payments yet: add one, or set up automatic capture" : nil

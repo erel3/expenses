@@ -82,6 +82,7 @@ struct AppNotifications: View {
   let feed: Feed
   let now: Date
   let calendar: Calendar
+  @State private var teaching: Push?
 
   var body: some View {
     let uses = Ledger.uses(feed.pushes)
@@ -115,7 +116,12 @@ struct AppNotifications: View {
       Section("All") { ForEach(pushes, id: \.self) { row($0, uses) } }
     }
     .navigationTitle(NotificationsView.name(app))
+    .sheet(isPresented: Binding(get: { teaching != nil }, set: { if !$0 { teaching = nil } })) {
+      if let push = teaching, let teacher = feed.teacher { WhatIsThisView(push: push, feed: feed, teacher: teacher) }
+    }
   }
+
+  private var canTeach: Bool { feed.teacher != nil && feed.changeRule != nil }
 
   private func row(_ push: Push, _ uses: [String: Ledger.Use]) -> some View {
     let use = NotificationsView.use(of: push, in: uses)
@@ -132,9 +138,13 @@ struct AppNotifications: View {
     }
     .padding(.vertical, 2)
     .opacity(use == .hidden ? 0.45 : 1)
+    .contentShape(Rectangle())
+    // A tap teaches what it is; only what no rule reads, a read one already has its rule.
+    .onTapGesture { if canTeach, use == .unused || use == .seen { teaching = push } }
     // Only what reparse listed: a repeat or a push the statement replaced is not there.
     .contextMenu {
       if feed.apply != nil, let id = push.id {
+        if canTeach, use != .repeated { Button("What Is This?…") { teaching = push } }
         if use == .unused { Button("Seen, Nothing to Do") { feed.apply?(.seen(id: id)) } }
         if use == .seen { Button("Not Seen") { feed.apply?(.unseen(id: id)) } }
         if use == .hidden { Button("Unhide") { feed.apply?(.unhide(id: id)) } }

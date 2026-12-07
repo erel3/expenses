@@ -5,6 +5,12 @@ public struct Loaded: Equatable, Sendable {
   public let data: String
   public let edits: String
   public var rules = ""
+
+  public init(data: String, edits: String, rules: String = "") {
+    self.data = data
+    self.edits = edits
+    self.rules = rules
+  }
 }
 
 /// Reading the iCloud files the same way on the Mac and the iPhone: coordinated reads (iCloud may

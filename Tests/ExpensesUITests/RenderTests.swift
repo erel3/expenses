@@ -131,6 +131,15 @@ final class RenderTests: XCTestCase {
                         amount: .init(after: "Оплата:"), merchant: .init(lineAfter: "Оплата:"))
     try renderWindow(RuleEditor(rule: purchase, isNew: true) { _ in }, name: "rule-editor")
     try renderWindow(RuleEditor(rule: Rule(id: "own-y", app: "Kaspi.kz", kind: "dont-save"), isNew: true) { _ in }, name: "rule-editor-dont-save")
+    let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appending(path: "expenses-capture/parse.js")
+    let parser = try Parser(script: String(contentsOf: script, encoding: .utf8))
+    let unknown = #"{"app":"Kaspi.kz","body":"Оплата: 3 000 ₸\nSHOP\nДоступно: 1 ₸","subtitle":"","time":"2026-11-27T12:00:00+05:00","title":"Kaspi Gold"}"#
+    let ad = #"{"app":"Halyk","body":"Tickets are on sale now.","subtitle":"","time":"2026-11-27T12:05:00+05:00","title":"🎟️ Presale is live"}"#
+    let teacher = Teacher(parser: parser, loaded: Loaded(data: unknown + "\n" + ad, edits: ""))
+    let notes = try parser.captured(unknown + "\n" + ad)
+    try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Kaspi.kz" }!, feed: captured, teacher: teacher), name: "what-is-this")
+    try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Halyk" }!, feed: captured, teacher: teacher), name: "what-is-this-ad")
     var card = Push(time: "2026-11-20T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 9000,
                     currency: "₸", kzt: 9000, merchant: "На карту Halyk Bank*0001", category: "transfers", id: "q1")
     card.transfer = true
