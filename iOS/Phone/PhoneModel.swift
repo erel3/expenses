@@ -86,6 +86,8 @@ final class PhoneModel {
   }
 
   private func readNow() async {
+    // The sample reads itself; nothing real is read, shown or handed to the widget meanwhile.
+    guard !feed.isSample else { return }
     guard let folder else {
       guard resolving == nil else { return }
       resolving = Task {

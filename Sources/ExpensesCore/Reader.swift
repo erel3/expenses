@@ -23,6 +23,10 @@ public struct Reading: Codable, Sendable {
   /// left out of the totals until a read gets the rates.
   public var unconverted = 0
 
+  /// What an app shows before its first read.
+  public static let empty = Reading(pushes: [], captured: [], subscriptions: [], rules: [],
+                                    categories: ExpenseCategory.starters, uses: [:])
+
   /// The last reading, saved for the next launch (Caches: the files in iCloud stay the truth).
   public static var cacheURL: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -52,7 +56,7 @@ public actor Reader {
     parser = try Parser()
   }
 
-  init(parser: Parser) {
+  public init(parser: Parser) {
     self.parser = parser
   }
 
@@ -102,7 +106,8 @@ public actor Reader {
     }
   }
 
-  func read(_ loaded: Loaded) async throws -> Reading {
+  /// One read of these texts (the files' or `Sample`'s), never touching a file.
+  public func read(_ loaded: Loaded) async throws -> Reading {
     var pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
     // parse.js state of this reparse, taken before the network wait below.
     var subscriptions = (try? parser.subscriptions()) ?? []

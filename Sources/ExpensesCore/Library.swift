@@ -2,8 +2,8 @@ import Foundation
 
 /// The texts parse.js is given: every data file joined, every edits file joined, every rules file joined.
 public struct Loaded: Equatable, Sendable {
-  public let data: String
-  public let edits: String
+  public var data: String
+  public var edits: String
   public var rules = ""
 
   public init(data: String, edits: String, rules: String = "") {

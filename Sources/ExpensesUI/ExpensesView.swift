@@ -52,6 +52,10 @@ public final class Feed {
   @ObservationIgnored public var changeRule: ((RuleChange) -> Void)?
   /// Makes and previews rules from a notification over the last read; nil: no "What is this?".
   @ObservationIgnored public var teacher: Teacher?
+  /// Showing made-up payments (Settings → Try Sample Data): the apps neither read nor hand anything
+  /// to the widget meanwhile, and every change stays in memory (`SampleData.swift`).
+  public internal(set) var isSample = false
+  @ObservationIgnored var sample: SampleSession?
 
   public init(pushes: [Push] = [], problem: String? = nil, updated: Date? = nil,
               categories: [ExpenseCategory] = ExpenseCategory.starters) {
@@ -113,6 +117,11 @@ public final class Feed {
 
   /// What a read worked out (or the cache of the last one).
   public func show(_ reading: Reading) {
+    guard !isSample else { return }
+    display(reading)
+  }
+
+  func display(_ reading: Reading) {
     pushes = reading.pushes
     captured = reading.captured
     subscriptions = reading.subscriptions
@@ -202,6 +211,7 @@ public struct ExpensesView<Settings: View>: View {
             BanksSection(feed: feed)
             settings
             CurrencySection(feed: feed)
+            SampleSection(feed: feed)
             Section {
               NavigationLink {
                 CategoriesView(feed: feed, now: now, calendar: calendar)
@@ -286,6 +296,7 @@ public struct ExpensesView<Settings: View>: View {
               .foregroundStyle(.secondary)
           }
           status
+          if feed.isSample { SampleBanner(feed: feed) }
           // One card at a time, the most money first; every answer is a correction like any other.
           if feed.canCorrect, let question = Ledger.ownQuestions(feed.pushes).first {
             ownQuestion(question)

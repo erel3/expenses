@@ -115,7 +115,8 @@ final class Monitor {
   }
 
   private func readNow() async {
-    guard let folder else { return }
+    // The sample reads itself; nothing real is read, shown or handed to the widget meanwhile.
+    guard let folder, !feed.isSample else { return }
     let reader: Reader
     switch self.reader {
     case .success(let value): reader = value
