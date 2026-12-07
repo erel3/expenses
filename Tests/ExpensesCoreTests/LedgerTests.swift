@@ -231,6 +231,27 @@ final class LedgerTests: XCTestCase {
     XCTAssertNotEqual(ICloud.installID(device: "phone-B", defaults: old), "7f3a9c")
   }
 
+  /// The Keychain outlives a reinstall: the new install writes the old files. An id in the
+  /// settings moves into the Keychain; an unreadable Keychain falls back to the settings.
+  func testAReinstallKeepsItsIDThroughTheKeychain() throws {
+    final class Slot: @unchecked Sendable { var value: KeychainSlot.Value = .none }
+    let slot = Slot()
+    let keychain = KeychainSlot(read: { slot.value }, write: { slot.value = .found($0) })
+    let before = try XCTUnwrap(UserDefaults(suiteName: "install-\(UUID())"))
+    before.set("8355d2", forKey: "installID")
+    before.set("phone-A", forKey: "installDevice")
+    XCTAssertEqual(ICloud.installID(device: "phone-A", defaults: before, keychain: keychain), "8355d2")
+    XCTAssertEqual(slot.value, .found("8355d2"), "the kept id moved into the Keychain")
+    // Reinstalled: the settings are gone, the Keychain is not.
+    let after = try XCTUnwrap(UserDefaults(suiteName: "install-\(UUID())"))
+    XCTAssertEqual(ICloud.installID(device: "phone-A", defaults: after, keychain: keychain), "8355d2")
+    XCTAssertEqual(after.string(forKey: "installID"), "8355d2", "and back in the settings")
+    // Locked since restart: the settings' id, nothing new written.
+    slot.value = .unavailable
+    XCTAssertEqual(ICloud.installID(device: nil, defaults: after, keychain: keychain), "8355d2")
+    XCTAssertEqual(slot.value, .unavailable)
+  }
+
   func testMigrationCopiesTheOldFolderUnchangedAndAgain() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
     let old = root.appending(path: "Shortcuts/Expenses")

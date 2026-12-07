@@ -31,11 +31,32 @@ public enum ICloud {
   public static let device = "Mac"
   #endif
 
-  /// This install's id: 6 hex characters made once and kept in UserDefaults, beside the device it
-  /// was made on. A backup restored onto another iPhone (or Migration Assistant onto another Mac)
-  /// brings the settings along: the device no longer matches, so that copy makes its own id and
-  /// the two never write one file. Device unknown (an iPhone locked since restart): the kept id.
-  public static var installID: String { installID(device: deviceIdentity(), defaults: .standard) }
+  /// This install's id: 6 hex characters made once. Kept in this device's Keychain, which outlives
+  /// a reinstall (TestFlight over a test build, the App Store over TestFlight: seen 2026-12-08, the
+  /// cleared settings made a new id and new files) and never travels: not synced, not restored
+  /// onto another device. Also in UserDefaults, beside the device it was made on, for when the
+  /// Keychain cannot be read: a backup restored onto another iPhone (or Migration Assistant onto
+  /// another Mac) brings the settings along, the device no longer matches, so that copy makes its
+  /// own id and the two never write one file. Device unknown (an iPhone locked since restart):
+  /// the kept id.
+  public static var installID: String { installID(device: deviceIdentity(), defaults: .standard, keychain: .device) }
+
+  static func installID(device: String?, defaults: UserDefaults, keychain: KeychainSlot) -> String {
+    switch keychain.read() {
+    case .found(let id):
+      defaults.set(id, forKey: "installID")
+      if let device { defaults.set(device, forKey: "installDevice") }
+      return id
+    case .none:
+      let id = installID(device: device, defaults: defaults)
+      keychain.write(id)
+      return id
+    case .unavailable:
+      // ponytail: locked since restart with the settings cleared too (a reinstall never opened
+      // unlocked) makes a stray id for that while; its files are read like any other.
+      return installID(device: device, defaults: defaults)
+    }
+  }
 
   static func installID(device: String?, defaults: UserDefaults) -> String {
     if let id = defaults.string(forKey: "installID") {
