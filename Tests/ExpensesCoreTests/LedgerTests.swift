@@ -121,6 +121,23 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(ICloud.editsFile(in: folder, id: "7f3a9c").lastPathComponent, "edits-Mac-7f3a9c.json")
     XCTAssertEqual(ICloud.installID, ICloud.installID, "made once, then kept")
     XCTAssertEqual(ICloud.installID.count, 6)
+    XCTAssertNotNil(ICloud.deviceIdentity())
+  }
+
+  func testARestoredBackupOnAnotherDeviceMakesItsOwnID() throws {
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: "install-\(UUID())"))
+    let first = ICloud.installID(device: "phone-A", defaults: defaults)
+    XCTAssertEqual(ICloud.installID(device: "phone-A", defaults: defaults), first)
+    XCTAssertEqual(ICloud.installID(device: nil, defaults: defaults), first, "device unknown: the kept id")
+    // The same settings restored onto phone B.
+    let second = ICloud.installID(device: "phone-B", defaults: defaults)
+    XCTAssertNotEqual(second, first)
+    XCTAssertEqual(ICloud.installID(device: "phone-B", defaults: defaults), second)
+    // An id kept before the device was: adopted by the device it is on, not replaced.
+    let old = try XCTUnwrap(UserDefaults(suiteName: "install-\(UUID())"))
+    old.set("7f3a9c", forKey: "installID")
+    XCTAssertEqual(ICloud.installID(device: "phone-A", defaults: old), "7f3a9c")
+    XCTAssertNotEqual(ICloud.installID(device: "phone-B", defaults: old), "7f3a9c")
   }
 
   func testMigrationCopiesTheOldFolderUnchangedAndAgain() throws {

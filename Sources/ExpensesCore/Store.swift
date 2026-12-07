@@ -1,4 +1,9 @@
 import Foundation
+#if os(iOS)
+import UIKit
+#else
+import IOKit
+#endif
 
 /// Where the payments are: the app's own iCloud container, `Documents/`. `<device>-<year>-<id>.json`
 /// hold what that install captured (Log Payment) or typed (Add Expense), `edits-<device>-<id>.json`
@@ -26,12 +31,38 @@ public enum ICloud {
   public static let device = "Mac"
   #endif
 
-  /// This install's id: 6 hex characters made once and kept in UserDefaults.
-  public static var installID: String {
-    if let id = UserDefaults.standard.string(forKey: "installID") { return id }
+  /// This install's id: 6 hex characters made once and kept in UserDefaults, beside the device it
+  /// was made on. A backup restored onto another iPhone (or Migration Assistant onto another Mac)
+  /// brings the settings along: the device no longer matches, so that copy makes its own id and
+  /// the two never write one file. Device unknown (an iPhone locked since restart): the kept id.
+  public static var installID: String { installID(device: deviceIdentity(), defaults: .standard) }
+
+  static func installID(device: String?, defaults: UserDefaults) -> String {
+    if let id = defaults.string(forKey: "installID") {
+      let madeOn = defaults.string(forKey: "installDevice")
+      guard let device, madeOn != device else { return id }
+      if madeOn == nil {  // made before the device was kept: this is that device
+        defaults.set(device, forKey: "installDevice")
+        return id
+      }
+    }
     let id = String(UUID().uuidString.prefix(6)).lowercased()
-    UserDefaults.standard.set(id, forKey: "installID")
+    defaults.set(id, forKey: "installID")
+    defaults.set(device, forKey: "installDevice")
     return id
+  }
+
+  /// This device, never carried over by a backup: the vendor id on the iPhone, the hardware UUID
+  /// on the Mac.
+  static func deviceIdentity() -> String? {
+    #if os(iOS)
+    return UIDevice.current.identifierForVendor?.uuidString
+    #else
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+    defer { IOObjectRelease(service) }
+    return IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?
+      .takeRetainedValue() as? String
+    #endif
   }
 
   /// What this install captures and types this year.
