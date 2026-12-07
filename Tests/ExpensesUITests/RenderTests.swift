@@ -16,10 +16,10 @@ final class RenderTests: XCTestCase {
   }()
   static let now = Push.parseTime("2026-11-25T18:00:00+05:00")!
 
-  static func payment(_ time: String, _ merchant: String, _ category: String, _ kzt: Double,
+  static func payment(_ time: String, _ merchant: String, _ category: String, _ value: Double,
                       amount: Double? = nil, currency: String = "₸") -> Push {
-    Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: amount ?? kzt, currency: currency,
-         kzt: kzt, merchant: merchant, category: category)
+    Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: amount ?? value, currency: currency,
+         value: value, merchant: merchant, category: category)
   }
 
   static let pushes = [
@@ -53,10 +53,10 @@ final class RenderTests: XCTestCase {
   }
 
   func testManyCategoriesMergeIntoOneBar() {
-    let totals = (1...7).map { CategoryTotal(category: "c\($0)", kzt: Double(100 * (8 - $0)), count: 1) }
+    let totals = (1...7).map { CategoryTotal(category: "c\($0)", value: Double(100 * (8 - $0)), count: 1) }
     let shown = CategoryBars.fit(totals, limit: 4)
     XCTAssertEqual(shown.map(\.category), ["c1", "c2", "c3", "+4 more"])
-    XCTAssertEqual(shown.last?.kzt, 400 + 300 + 200 + 100)
+    XCTAssertEqual(shown.last?.value, 400 + 300 + 200 + 100)
     XCTAssertEqual(CategoryBars.fit(Array(totals.prefix(4)), limit: 4).count, 4, "four fit: nothing merged")
   }
 
@@ -70,11 +70,14 @@ final class RenderTests: XCTestCase {
   }
 
   func testMoneyReadsLikeTheBanks() {
-    XCTAssertEqual(Money.tenge(243_492.4), "243 492 ₸")
-    XCTAssertEqual(Money.tenge(-204.5), "−205 ₸")  // rounds half away from zero
-    XCTAssertEqual(Money.tenge(0), "0 ₸")
+    XCTAssertEqual(Money.text(243_492.4), "243 492 ₸")
+    XCTAssertEqual(Money.text(-204.5), "−205 ₸")  // rounds half away from zero
+    XCTAssertEqual(Money.text(0), "0 ₸")
     XCTAssertEqual(Money.original(Self.pushes[2]), "232,00 $")
     XCTAssertNil(Money.original(Self.pushes[0]))
+    XCTAssertEqual(Money.text(4.5, code: "USD"), "4,50 $", "cents under 100 of a currency that has them")
+    XCTAssertEqual(Money.text(1_234.4, code: "EUR"), "1 234 €")
+    XCTAssertEqual(Money.text(50, code: "GEL"), "50,00 GEL")
   }
 
   @MainActor func testDeletingAnAppsNotificationsNamesThePaymentsThatGo() {
@@ -119,7 +122,7 @@ final class RenderTests: XCTestCase {
       let payments: [Push]
       var subscriptions: [Subscription] = []
     }
-    let next = [Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", kzt: 2499, bills: 14, last: "2026-10-27T12:00:00+05:00",
+    let next = [Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", value: 2499, bills: 14, last: "2026-10-27T12:00:00+05:00",
                              next: "2026-11-27", interval: 30)]
     // A busy month: more categories than bars, many payments, a subscription line: the large
     // widget must still fit (it overflowed and lost its top, 2026-12-07).
@@ -168,7 +171,7 @@ final class RenderTests: XCTestCase {
     ]
     captured.rules[1].builtIn = true
     captured.rules[1].enabled = false
-    captured.rules[1].reads = .init(amount: 2500, currency: "₸", kzt: 2500, merchant: "SMALL")
+    captured.rules[1].reads = .init(amount: 2500, currency: "₸", value: 2500, merchant: "SMALL")
     try renderWindow(NavigationStack { RulesView(app: "Kaspi.kz", feed: captured) }, name: "rules")
     try renderWindow(AppNotifications(app: "Kaspi.kz", pushes: captured.captured, feed: captured, now: Self.now, calendar: Self.calendar),
                      name: "app-notifications")
@@ -190,7 +193,7 @@ final class RenderTests: XCTestCase {
     try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Kaspi.kz" }!, feed: captured, teacher: teacher), name: "what-is-this")
     try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Halyk" }!, feed: captured, teacher: teacher), name: "what-is-this-ad")
     var card = Push(time: "2026-11-20T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 9000,
-                    currency: "₸", kzt: 9000, merchant: "На карту Halyk Bank*0001", category: "transfers", id: "q1")
+                    currency: "₸", value: 9000, merchant: "На карту Halyk Bank*0001", category: "transfers", id: "q1")
     card.transfer = true
     card.ownKey = "*0001"
     card.ownQuestion = true
@@ -199,17 +202,17 @@ final class RenderTests: XCTestCase {
     try renderWindow(ExpensesView(feed: asking, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-own-question")
     let subscribed = Feed(pushes: Self.pushes, updated: Self.now)
     subscribed.subscriptions = [
-      Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", category: "subscriptions", kzt: 2499, amount: 2499, currency: "₸",
+      Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", category: "subscriptions", value: 2499, amount: 2499, currency: "₸",
                    previous: 1999, bills: 14, last: "2026-11-05T12:00:00+05:00", next: "2026-12-05", interval: 30),
-      Subscription(key: "CLOUD", merchant: "CLOUD", category: "subscriptions", kzt: 57778, amount: 125.74, currency: "$",
+      Subscription(key: "CLOUD", merchant: "CLOUD", category: "subscriptions", value: 57778, amount: 125.74, currency: "$",
                    varies: true, bills: 12, last: "2026-11-02T12:00:00+05:00", next: "2026-12-02", interval: 31),
-      Subscription(key: "OLD STREAM", merchant: "OLD STREAM", category: "subscriptions", kzt: 2341, bills: 33,
+      Subscription(key: "OLD STREAM", merchant: "OLD STREAM", category: "subscriptions", value: 2341, bills: 33,
                    last: "2026-08-15T12:00:00+05:00", next: "2026-09-15", interval: 31, stopped: true),
     ]
     try renderWindow(ExpensesView(feed: subscribed, now: Self.now, calendar: Self.calendar, tab: .subscriptions) { EmptyView() },
                      name: "window-subscriptions")
-    let charges = [1999.0, 2499, 2499].enumerated().map { index, kzt in
-      var push = Self.payment("2026-\(9 + index)-05T12:00:00+05:00", "MUSIC PLUS", "subscriptions", kzt)
+    let charges = [1999.0, 2499, 2499].enumerated().map { index, value in
+      var push = Self.payment("2026-\(9 + index)-05T12:00:00+05:00", "MUSIC PLUS", "subscriptions", value)
       push.recurring = "MUSIC PLUS"
       return push
     }
@@ -224,7 +227,7 @@ final class RenderTests: XCTestCase {
                         when: .init(title: .init(starts: .init(["Kaspi Gold"])), body: .init(starts: .init(["Покупка:"]))),
                         example: .init(title: "Kaspi Gold", body: "Покупка: 2 500 ₸\nSMALL\nДоступно: 1 ₸"))
     sampleRule.builtIn = true
-    sampleRule.reads = .init(amount: 2500, kzt: 2500, merchant: "SMALL")
+    sampleRule.reads = .init(amount: 2500, value: 2500, merchant: "SMALL")
     onboarding.rules = [sampleRule]
     XCTAssertEqual(CaptureSetupView(feed: onboarding, now: Self.now).sample?.id, "kaspi-purchase")
     try renderWindow(CaptureSetupView(feed: onboarding, now: Self.now), name: "capture-setup")

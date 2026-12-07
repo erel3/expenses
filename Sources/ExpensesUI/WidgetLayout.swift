@@ -123,8 +123,8 @@ public struct ExpensesWidgetView: View {
           CategoryIcon(category: push.shownCategory, size: 20)
           Text(push.merchant ?? push.title).font(.caption).lineLimit(1)
           Spacer(minLength: 4)
-          Text(Money.tenge(push.kzt ?? 0)).font(.caption.monospacedDigit())
-            .foregroundStyle((push.kzt ?? 0) < 0 ? .green : .primary)
+          Text(Money.text(push.value ?? 0)).font(.caption.monospacedDigit())
+            .foregroundStyle((push.value ?? 0) < 0 ? .green : .primary)
         }
       }
     }
@@ -133,7 +133,7 @@ public struct ExpensesWidgetView: View {
   private func figure(_ label: String, _ value: Double, big: Bool) -> some View {
     VStack(alignment: .leading, spacing: 2) {
       Text(label).font(.caption).foregroundStyle(.secondary)
-      Text(Money.tenge(value))
+      Text(Money.text(value))
         .font(big ? .title2.bold().monospacedDigit() : .headline.monospacedDigit())
         .minimumScaleFactor(0.6)
         .lineLimit(1)

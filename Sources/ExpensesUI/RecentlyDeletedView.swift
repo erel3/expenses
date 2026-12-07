@@ -40,7 +40,7 @@ struct RecentlyDeletedView: View {
             .font(.caption).foregroundStyle(.secondary)
         }
         Spacer()
-        if let kzt = push.kzt { Text(Money.tenge(kzt)).monospacedDigit() }
+        if let value = push.value { Text(Money.text(value)).monospacedDigit() }
         Button("Restore") { feed.apply(ids(push).map { .undelete(id: $0) }) }
           .buttonStyle(.borderless)
       }

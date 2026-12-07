@@ -15,10 +15,10 @@ struct Entry: TimelineEntry {
 struct Provider: TimelineProvider {
   func placeholder(in context: Context) -> Entry {
     let now = Date.now
-    func push(_ minutesAgo: Double, _ merchant: String, _ category: String, _ kzt: Double) -> Push {
+    func push(_ minutesAgo: Double, _ merchant: String, _ category: String, _ value: Double) -> Push {
       let time = now.addingTimeInterval(-minutesAgo * 60).formatted(.iso8601.timeZone(separator: .colon))
-      return Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: kzt, currency: "₸",
-                  kzt: kzt, merchant: merchant, category: category)
+      return Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: value, currency: "₸",
+                  value: value, merchant: merchant, category: category)
     }
     return Entry(date: now, snapshot: Snapshot(payments: [
       push(30, "YANDEX.GO", "transport", 2480), push(90, "WOLT.COM", "food", 6567),
@@ -40,7 +40,9 @@ struct Provider: TimelineProvider {
   }
 
   private func current() -> Entry {
-    Entry(date: .now, snapshot: Snapshot.load(from: Store.snapshotURL))
+    let snapshot = Snapshot.load(from: Store.snapshotURL)
+    Money.code = snapshot.base
+    return Entry(date: .now, snapshot: snapshot)
   }
 }
 

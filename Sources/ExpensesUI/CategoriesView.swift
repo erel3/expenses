@@ -58,7 +58,7 @@ struct CategoriesView: View {
           .font(.caption).foregroundStyle(.secondary)
       }
       Spacer()
-      Text(Money.tenge(Ledger.total(thisMonth))).monospacedDigit().foregroundStyle(.secondary)
+      Text(Money.text(Ledger.total(thisMonth))).monospacedDigit().foregroundStyle(.secondary)
     }
     .contentShape(Rectangle())
   }

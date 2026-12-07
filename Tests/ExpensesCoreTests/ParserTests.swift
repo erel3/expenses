@@ -14,7 +14,7 @@ final class ParserTests: XCTestCase {
     let payments = Ledger.payments(pushes)
     // Time order across files: the October line comes first although it is near the file's end.
     XCTAssertEqual(payments.map(\.merchant), ["YANDEX.GO", "WOLT.COM", "WOLT.COM", "FACEIT", "YANDEX.GO", "Arbuz.kz", "SOME SHOP"])
-    XCTAssertEqual(payments.map(\.kzt), [1000, 5572.22, -204.5, 43674.3, 3210, 18078, 12722])
+    XCTAssertEqual(payments.map(\.value), [1000, 5572.22, -204.5, 43674.3, 3210, 18078, 12722])
     XCTAssertEqual(payments[3].amount, 95.88)
     XCTAssertEqual(payments[3].currency, "$")
     XCTAssertEqual(payments[6].shownCategory, "other")
@@ -59,7 +59,7 @@ final class ParserTests: XCTestCase {
     try XCTSkipIf(node.terminationStatus == 127, "node is not on PATH")
     XCTAssertEqual(node.terminationStatus, 0)
     let fromNode = try (String(bytes: data, encoding: .utf8) ?? "").split(separator: "\n")
-      .map { try JSONDecoder().decode(Push.self, from: Data($0.utf8)) }
+      .map { try Parser.decoder.decode(Push.self, from: Data($0.utf8)) }
     XCTAssertEqual(try parser().reparse(Fixtures.text), fromNode)
   }
 }

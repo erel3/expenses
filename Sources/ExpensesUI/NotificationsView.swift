@@ -194,7 +194,7 @@ extension View {
   func deleteApp(_ app: Binding<String?>, pushes: [Push], feed: Feed, done: @escaping () -> Void = {}) -> some View {
     let ids = Set(pushes.compactMap(\.id))
     let payments = app.wrappedValue == nil ? [] : feed.payments(madeFrom: ids)
-    let spent = payments.reduce(0) { $0 + ($1.kzt ?? 0) }
+    let spent = payments.reduce(0) { $0 + ($1.value ?? 0) }
     return confirmationDialog(
       "Delete all \(app.wrappedValue.map(NotificationsView.name) ?? "") notifications?",
       isPresented: Binding(get: { app.wrappedValue != nil }, set: { if !$0 { app.wrappedValue = nil } }),
@@ -208,7 +208,7 @@ extension View {
     } message: {
       Text(payments.isEmpty
         ? "None of them made a payment. Recently Deleted restores them for 7 days."
-        : "\(payments.count) payments made from them (\(Money.tenge(spent))) go too. Recently Deleted restores them for 7 days.")
+        : "\(payments.count) payments made from them (\(Money.text(spent))) go too. Recently Deleted restores them for 7 days.")
     }
   }
 }

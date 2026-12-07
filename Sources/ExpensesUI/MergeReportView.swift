@@ -46,7 +46,7 @@ struct MergeReportView: View {
           .font(.caption).foregroundStyle(.secondary)
       }
       Spacer()
-      if let kzt = note.kzt { Text(Money.tenge(kzt)).monospacedDigit() }
+      if let value = note.value { Text(Money.text(value, code: Currency.tenge)).monospacedDigit() }
     }
   }
 }

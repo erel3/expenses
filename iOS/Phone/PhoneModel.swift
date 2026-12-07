@@ -136,11 +136,11 @@ final class PhoneModel {
   /// As on the Mac: the heartbeat is written every read, a reload is asked for only when the
   /// payments changed or the widget was showing stale numbers.
   private func handToWidget(_ pushes: [Push]) {
-    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions, categories: feed.categoryList)
+    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions, categories: feed.categoryList, base: feed.base)
     let shown = Snapshot.load(from: Store.snapshotURL)
     do {
       try snapshot.save(to: Store.snapshotURL)
-      if snapshot.payments != shown.payments || snapshot.subscriptions != shown.subscriptions || shown.isStale() { WidgetCenter.shared.reloadAllTimelines() }
+      if snapshot.differs(from: shown) { WidgetCenter.shared.reloadAllTimelines() }
     } catch {
       feed.problem = "Cannot hand payments to the widget: \(error.localizedDescription)"
     }

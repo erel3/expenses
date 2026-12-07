@@ -17,11 +17,17 @@ public struct Reading: Codable, Sendable {
   public var report: [MergeNote] = []
   /// Deleted, restorable until the purge (Recently Deleted).
   public var deleted: [Push] = []
+  /// What every `value` is in (Settings → Currency).
+  public var base = Currency.tenge
+  /// Payments no exchange rate could convert yet (offline at the first read in a new currency):
+  /// left out of the totals until a read gets the rates.
+  public var unconverted = 0
 
   /// The last reading, saved for the next launch (Caches: the files in iCloud stay the truth).
   public static var cacheURL: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appending(path: "com.akim.expenses").appending(path: "reading.json")
+      // -2: amounts became `value` (base currency); an older cache would show zeroes until a read.
+      .appending(path: "com.akim.expenses").appending(path: "reading-2.json")
   }
 
   public static func cached(at url: URL = cacheURL) -> Reading? {
@@ -58,11 +64,11 @@ public actor Reader {
   }
 
   /// Every file in `folder`; `force` reads even when nothing changed (after a statement import).
-  public func read(_ folder: URL, force: Bool = false) throws -> Outcome {
+  public func read(_ folder: URL, force: Bool = false) async throws -> Outcome {
     let files = ICloud.files(in: folder)
     let loaded = try Library.load(files)
     guard force || loaded != last else { return Outcome(files: files, loaded: loaded, reading: nil) }
-    let reading = try read(loaded)
+    let reading = try await read(loaded)
     last = loaded
     purge(files, loaded)
     return Outcome(files: files, loaded: loaded, reading: reading)
@@ -96,18 +102,34 @@ public actor Reader {
     }
   }
 
-  func read(_ loaded: Loaded) throws -> Reading {
-    let pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
-    return Reading(
+  func read(_ loaded: Loaded) async throws -> Reading {
+    var pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
+    // parse.js state of this reparse, taken before the network wait below.
+    var subscriptions = (try? parser.subscriptions()) ?? []
+    let report = parser.report
+    var deleted = parser.deleted
+    let base = parser.baseCurrency(edits: loaded.edits)
+    var unconverted = 0
+    if base != Currency.tenge {
+      let rates = await RateSource.rates(base: base, months: Converter.months(pushes))
+      pushes = Converter.convert(pushes, to: base, rates: rates)
+      subscriptions = Converter.convert(subscriptions, to: base, rates: rates)
+      deleted = Converter.convert(deleted, to: base, rates: rates)
+      unconverted = pushes.filter { $0.amount != nil && $0.value == nil }.count
+    }
+    var reading = Reading(
       pushes: pushes,
       captured: (try? parser.captured(loaded.data, rules: loaded.rules, edits: loaded.edits)) ?? [],
-      subscriptions: (try? parser.subscriptions()) ?? [],
+      subscriptions: subscriptions,
       rules: (try? parser.rules(loaded.rules)) ?? [],
       banks: (try? parser.banks(loaded.rules)) ?? [],
       categories: parser.categories(edits: loaded.edits),
       uses: Ledger.uses(pushes),
-      report: parser.report,
-      deleted: parser.deleted
+      report: report,
+      deleted: deleted
     )
+    reading.base = base
+    reading.unconverted = unconverted
+    return reading
   }
 }

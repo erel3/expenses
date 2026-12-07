@@ -169,6 +169,8 @@ public struct Snapshot: Codable, Equatable, Sendable {
   public var subscriptions: [Subscription]
   /// Each category's look: the widget draws it as the app does.
   public var categories: [ExpenseCategory] = []
+  /// What the payments' values are in.
+  public var base = Currency.tenge
 
   /// How old `updated` may get before the widget calls its numbers stale. The Mac app re-reads
   /// every 15 minutes and on wake, so twice that plus slack never fires while it runs. The iPhone
@@ -194,6 +196,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
     updated = try values.decodeIfPresent(Date.self, forKey: .updated)
     subscriptions = try values.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? []
     categories = try values.decodeIfPresent([ExpenseCategory].self, forKey: .categories) ?? []
+    base = try values.decodeIfPresent(String.self, forKey: .base) ?? Currency.tenge
   }
 
   /// The soonest charge still ahead (`today`: "2026-12-07"), nil when none.
@@ -202,14 +205,22 @@ public struct Snapshot: Codable, Equatable, Sendable {
   }
 
   /// This month's and last month's payments from every push, and the subscriptions not stopped.
-  public init(pushes: [Push], subscriptions: [Subscription] = [], categories: [ExpenseCategory] = [], now: Date = .now,
-              calendar: Calendar = .current) {
+  public init(pushes: [Push], subscriptions: [Subscription] = [], categories: [ExpenseCategory] = [],
+              base: String = Currency.tenge, now: Date = .now, calendar: Calendar = .current) {
     let month = Month(now, calendar: calendar)
     let keep: Set<Month> = [month, month.previous]
     self.init(payments: Ledger.payments(pushes).filter { push in
       push.date.map { keep.contains(Month($0, calendar: calendar)) } ?? false
     }, updated: now, subscriptions: subscriptions.filter { !$0.isStopped })
+    self.base = base
     self.categories = categories.filter { $0.symbol != nil || $0.color != nil }.map { ExpenseCategory(name: $0.name, symbol: $0.symbol, color: $0.color) }
+  }
+
+  /// Whether the widget must redraw for this snapshot after `shown`: anything it draws changed, or
+  /// the one shown went stale (the heartbeat alone moves every read and is no reason).
+  public func differs(from shown: Snapshot) -> Bool {
+    payments != shown.payments || subscriptions != shown.subscriptions || base != shown.base
+      || categories != shown.categories || shown.isStale()
   }
 
   public func isStale(now: Date = .now) -> Bool {

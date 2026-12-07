@@ -8,7 +8,7 @@ public struct MergeNote: Codable, Hashable, Sendable {
   public let time: String?
   public let app: String?
   public let merchant: String?
-  public let kzt: Double?
+  public let value: Double?
   /// The statement row it went into.
   public let row: String?
 

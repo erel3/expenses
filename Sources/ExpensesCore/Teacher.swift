@@ -89,7 +89,7 @@ public struct RulePreview: Decodable, Equatable, Sendable {
     public let title: String
     public let body: String
     public let amount: Double?
-    public let kzt: Double?
+    public let value: Double?
     public let merchant: String?
     public let kind: String?
   }
@@ -97,7 +97,7 @@ public struct RulePreview: Decodable, Equatable, Sendable {
   public struct Month: Decodable, Hashable, Sendable {
     /// "2026-12"
     public let month: String
-    public let kzt: Double
+    public let value: Double
     public let count: Int
   }
 }

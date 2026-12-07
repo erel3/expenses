@@ -42,6 +42,10 @@ public final class Feed {
   public var report: [MergeNote] = []
   /// Deleted, restorable until the purge (Settings → Recently Deleted).
   public var deleted: [Push] = []
+  /// What every amount is shown in (Settings → Currency).
+  public var base = Currency.tenge
+  /// Payments still waiting for an exchange rate: out of the totals until one comes.
+  public var unconverted = 0
   /// Set by the app to open the Add Expense form (the Control Center control).
   public var wantsAdd = false
   /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
@@ -116,6 +120,9 @@ public final class Feed {
     banks = reading.banks
     report = reading.report
     deleted = reading.deleted
+    base = reading.base
+    unconverted = reading.unconverted
+    Money.code = reading.base
     categoryList = reading.categories
     uses = reading.uses
   }
@@ -194,6 +201,7 @@ public struct ExpensesView<Settings: View>: View {
           Form {
             BanksSection(feed: feed)
             settings
+            CurrencySection(feed: feed)
             Section {
               NavigationLink {
                 CategoriesView(feed: feed, now: now, calendar: calendar)
@@ -267,7 +275,7 @@ public struct ExpensesView<Settings: View>: View {
           HStack(alignment: .firstTextBaseline) {
             MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
             Spacer()
-            Text(Money.tenge(Ledger.total(shown))).font(.title.bold().monospacedDigit())
+            Text(Money.text(Ledger.total(shown))).font(.title.bold().monospacedDigit())
           }
           FlowLayout(spacing: 8) {
             ForEach(totals, id: \.category) { total in chip(total) }
@@ -302,7 +310,7 @@ public struct ExpensesView<Settings: View>: View {
           HStack {
             Text(Dates.day(day.start, now: now, calendar: calendar))
             Spacer()
-            Text(Money.tenge(day.kzt)).monospacedDigit()
+            Text(Money.text(day.value)).monospacedDigit()
           }
         }
       }
@@ -330,7 +338,7 @@ public struct ExpensesView<Settings: View>: View {
         fixing = nil
       }
     } message: {
-      Text(fixing.map { "\(merchantName($0)): \(Money.tenge($0.kzt ?? 0)) now" } ?? "")
+      Text(fixing.map { "\(merchantName($0)): \(Money.text($0.value ?? 0)) now" } ?? "")
     }
   }
 
@@ -350,7 +358,7 @@ public struct ExpensesView<Settings: View>: View {
     VStack(alignment: .leading, spacing: 8) {
       Text("Is this your own card or account?").font(.headline)
       let transfers = question.count == 1 ? "1 transfer" : "\(question.count) transfers"
-      Text("\(question.details): \(transfers), \(Money.tenge(question.kzt)). Counted as spending until you answer.")
+      Text("\(question.details): \(transfers), \(Money.text(question.value)). Counted as spending until you answer.")
         .font(.caption)
         .foregroundStyle(.secondary)
       HStack {
@@ -418,7 +426,7 @@ public struct ExpensesView<Settings: View>: View {
         }
       }
       Button("Fix amount…") {
-        amountText = String(Int((push.kzt ?? 0).rounded()))
+        amountText = String(Int((push.value ?? 0).rounded()))
         fixing = push
       }
       Divider()
@@ -439,7 +447,7 @@ public struct ExpensesView<Settings: View>: View {
       HStack(spacing: 6) {
         CategoryIcon(category: total.category, size: 18)
         Text(total.category.capitalized)
-        Text(Money.tenge(total.kzt)).monospacedDigit().foregroundStyle(.secondary)
+        Text(Money.text(total.value)).monospacedDigit().foregroundStyle(.secondary)
       }
       .padding(.horizontal, 10)
       .padding(.vertical, 5)
@@ -462,9 +470,9 @@ public struct ExpensesView<Settings: View>: View {
           if push.isEdited {
             Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary).help("Corrected in the app")
           }
-          Text(push.isMoneyIn ? "+" + Money.tenge(push.kzt ?? 0) : Money.tenge(push.kzt ?? 0)).monospacedDigit()
+          Text(push.isMoneyIn ? "+" + Money.text(push.value ?? 0) : Money.text(push.value ?? 0)).monospacedDigit()
             .strikethrough(push.isHidden)
-            .foregroundStyle((push.kzt ?? 0) < 0 || push.kind == "income" ? .green : .primary)
+            .foregroundStyle((push.value ?? 0) < 0 || push.kind == "income" ? .green : .primary)
         }
         if let original = Money.original(push) {
           Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -490,7 +498,7 @@ public struct ExpensesView<Settings: View>: View {
           Text("\(active.count) active").font(.title3.bold())
           Spacer()
           VStack(alignment: .trailing, spacing: 0) {
-            Text(Money.tenge(active.reduce(0) { $0 + $1.monthly })).font(.title.bold().monospacedDigit())
+            Text(Money.text(active.reduce(0) { $0 + $1.monthly })).font(.title.bold().monospacedDigit())
             Text("a month").font(.caption).foregroundStyle(.secondary)
           }
         }
@@ -529,9 +537,9 @@ public struct ExpensesView<Settings: View>: View {
         }
         Spacer()
         VStack(alignment: .trailing, spacing: 2) {
-          Text(Money.tenge(sub.kzt ?? 0)).monospacedDigit()
+          Text(Money.text(sub.value ?? 0)).monospacedDigit()
           if let previous = sub.previous {
-            Text("was \(Money.tenge(previous))").font(.caption.monospacedDigit()).foregroundStyle(.orange)
+            Text("was \(Money.text(previous))").font(.caption.monospacedDigit()).foregroundStyle(.orange)
           } else if sub.varies == true {
             Text("varies").font(.caption).foregroundStyle(.secondary)
           }
@@ -704,7 +712,7 @@ struct SubscriptionHistory: View {
         }
         Spacer()
         VStack(alignment: .trailing, spacing: 0) {
-          Text(Money.tenge(Ledger.total(payments))).font(.title2.bold().monospacedDigit())
+          Text(Money.text(Ledger.total(payments))).font(.title2.bold().monospacedDigit())
           Text("in all").font(.caption).foregroundStyle(.secondary)
         }
       }
@@ -720,7 +728,7 @@ struct SubscriptionHistory: View {
           if let older, let amount = push.amount, abs(amount - older) > abs(older) * 0.01 {
             Image(systemName: amount > older ? "arrow.up" : "arrow.down").font(.caption).foregroundStyle(.orange)
           }
-          Text(Money.tenge(push.kzt ?? 0)).monospacedDigit()
+          Text(Money.text(push.value ?? 0)).monospacedDigit()
           if let original = Money.original(push) {
             Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           }

@@ -69,7 +69,7 @@ public struct CaptureSetupView: View {
               .padding(10)
               .frame(maxWidth: .infinity, alignment: .leading)
               .background(RoundedRectangle(cornerRadius: 12).fill(.quaternary))
-              Label("A payment of \(Money.tenge(reads.kzt ?? reads.amount ?? 0))\(reads.merchant.map { " at \($0)" } ?? "")",
+              Label("A payment of \(Money.text(reads.value ?? reads.amount ?? 0, code: Currency.tenge))\(reads.merchant.map { " at \($0)" } ?? "")",
                     systemImage: "arrow.down.circle.fill")
                 .foregroundStyle(.green)
               Text("Read by the rule: \(RuleText.summary(sample))").font(.caption).foregroundStyle(.secondary)

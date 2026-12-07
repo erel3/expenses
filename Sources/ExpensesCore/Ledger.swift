@@ -27,12 +27,12 @@ public struct Month: Hashable, Comparable, Sendable {
 
 public struct CategoryTotal: Hashable, Sendable {
   public let category: String
-  public let kzt: Double
+  public let value: Double
   public let count: Int
 
-  public init(category: String, kzt: Double, count: Int) {
+  public init(category: String, value: Double, count: Int) {
     self.category = category
-    self.kzt = kzt
+    self.value = value
     self.count = count
   }
 }
@@ -43,16 +43,16 @@ public struct OwnQuestion: Hashable, Sendable {
   /// The latest transfer's details, e.g. "На карту Halyk Bank*0001".
   public let details: String
   public let count: Int
-  public let kzt: Double
+  public let value: Double
 }
 
 public struct Day: Hashable, Sendable {
   public let start: Date
   public let payments: [Push]
-  public var kzt: Double { Ledger.total(payments) }
+  public var value: Double { Ledger.total(payments) }
 }
 
-/// Sums over parsed pushes. Every figure is in tenge (`kzt`); a foreign payment the bank printed no
+/// Sums over parsed pushes. Every figure is in tenge (`value`); a foreign payment the bank printed no
 /// tenge for counts 0 and still shows in lists.
 public enum Ledger {
   /// Payments that count: hidden ones are left out unless asked for (the window's "Show hidden").
@@ -63,7 +63,7 @@ public enum Ledger {
   /// Hidden payments never count, even when listed.
   /// Hidden payments and greyed rows (salary, own moves) never count, even when listed.
   public static func total(_ payments: [Push]) -> Double {
-    payments.reduce(0) { $0 + ($1.isHidden || $1.kind != nil ? 0 : $1.kzt ?? 0) }
+    payments.reduce(0) { $0 + ($1.isHidden || $1.kind != nil ? 0 : $1.value ?? 0) }
   }
 
   /// Rows listed greyed beside the payments: money in and own moves (never counted).
@@ -75,9 +75,9 @@ public enum Ledger {
       .map { key, transfers in
         let latest = newestFirst(transfers).first
         return OwnQuestion(key: key, details: latest?.merchant ?? key, count: transfers.count,
-                           kzt: transfers.reduce(0) { $0 + ($1.kzt ?? 0) })
+                           value: transfers.reduce(0) { $0 + ($1.value ?? 0) })
       }
-      .sorted { ($0.kzt, $1.key) > ($1.kzt, $0.key) }
+      .sorted { ($0.value, $1.key) > ($1.value, $0.key) }
   }
 
   public static func inMonth(_ payments: [Push], _ month: Month, calendar: Calendar = .current) -> [Push] {
@@ -91,8 +91,8 @@ public enum Ledger {
   /// Largest first; ties by name so the order never flickers.
   public static func byCategory(_ payments: [Push]) -> [CategoryTotal] {
     Dictionary(grouping: payments, by: \.shownCategory)
-      .map { CategoryTotal(category: $0.key, kzt: total($0.value), count: $0.value.count) }
-      .sorted { ($0.kzt, $1.category) > ($1.kzt, $0.category) }
+      .map { CategoryTotal(category: $0.key, value: total($0.value), count: $0.value.count) }
+      .sorted { ($0.value, $1.category) > ($1.value, $0.category) }
   }
 
   /// Newest day first, newest payment first inside a day.

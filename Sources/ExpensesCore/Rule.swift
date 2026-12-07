@@ -82,12 +82,12 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
   public struct Reads: Codable, Hashable, Sendable {
     public var amount: Double?
     public var currency: String?
-    public var kzt: Double?
+    public var value: Double?
     public var merchant: String?
-    public init(amount: Double? = nil, currency: String? = nil, kzt: Double? = nil, merchant: String? = nil) {
+    public init(amount: Double? = nil, currency: String? = nil, value: Double? = nil, merchant: String? = nil) {
       self.amount = amount
       self.currency = currency
-      self.kzt = kzt
+      self.value = value
       self.merchant = merchant
     }
   }

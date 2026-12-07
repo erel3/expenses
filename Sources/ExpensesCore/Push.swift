@@ -11,9 +11,10 @@ public struct Push: Codable, Hashable, Sendable {
   /// What the payment cost in `currency`: positive for a purchase, negative for a refund.
   public var amount: Double?
   public var currency: String?
-  /// The amount in tenge: the amount itself for a tenge payment, the bank's conversion otherwise,
-  /// absent when the bank printed none.
-  public var kzt: Double?
+  /// What it is in the base currency (Settings → Currency), what every total adds up. parse.js
+  /// gives tenge (`kzt`: the amount itself, the bank's conversion, or the balance difference);
+  /// the Reader converts for another base. nil: not known (no conversion, no rate yet).
+  public var value: Double?
   public var merchant: String?
   /// "" when parse.js has no category for the merchant.
   public var category: String?
@@ -50,7 +51,7 @@ public struct Push: Codable, Hashable, Sendable {
   public var deletedAt: String?
 
   public init(time: String, app: String, title: String, subtitle: String? = nil, body: String,
-              amount: Double? = nil, currency: String? = nil, kzt: Double? = nil,
+              amount: Double? = nil, currency: String? = nil, value: Double? = nil,
               merchant: String? = nil, category: String? = nil, error: String? = nil,
               id: String? = nil, hidden: Bool? = nil, edited: [String]? = nil, kind: String? = nil,
               dateOnly: Bool? = nil) {
@@ -61,7 +62,7 @@ public struct Push: Codable, Hashable, Sendable {
     self.body = body
     self.amount = amount
     self.currency = currency
-    self.kzt = kzt
+    self.value = value
     self.merchant = merchant
     self.category = category
     self.error = error

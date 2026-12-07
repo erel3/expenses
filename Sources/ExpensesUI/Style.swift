@@ -4,15 +4,28 @@ import SwiftUI
 
 /// Amounts as the banks print them: "12 345 ₸", grouped with spaces.
 public enum Money {
-  /// Whole tenge: kopecks only add noise to a total.
-  public static func tenge(_ value: Double) -> String {
-    let rounded = Int(value.rounded())
-    return "\(rounded < 0 ? "−" : "")\(grouped(abs(rounded))) ₸"
+  // ponytail: one process-wide value, written on the main thread before a redraw; an environment
+  // value would need every caller (notifications too) to carry it.
+  /// The base currency totals are in (Settings → Currency): set from each reading (`Feed.show`)
+  /// and by the widget from its snapshot, before anything is drawn.
+  nonisolated(unsafe) public static var code = Currency.tenge
+
+  /// Whole units (kopecks only add noise to a total), cents under 100 of a currency that has them
+  /// worth counting: $4.50 is not $5. `code` nil: the base; "KZT" for amounts parse.js gave in tenge.
+  public static func text(_ value: Double, code: String? = nil) -> String {
+    let code = code ?? Self.code
+    let sign = value < 0 ? "−" : ""
+    let symbol = Currency.symbol(code)
+    if abs(value) < 100, !["KZT", "KRW", "JPY", "UZS", "VND", "KGS", "AMD"].contains(code) {
+      let cents = Int((abs(value) * 100).rounded())
+      return "\(sign)\(cents / 100),\(String(format: "%02d", cents % 100)) \(symbol)"
+    }
+    return "\(sign)\(grouped(abs(Int(value.rounded())))) \(symbol)"
   }
 
-  /// The amount in the currency the bank charged, for a payment not in tenge ("95,88 $").
+  /// The amount in the currency the bank charged, for a payment not in the base ("95,88 $").
   public static func original(_ push: Push) -> String? {
-    guard let amount = push.amount, let currency = push.currency, currency != "₸" else { return nil }
+    guard let amount = push.amount, let currency = push.currency, Currency.code(currency) != code else { return nil }
     let cents = Int((abs(amount) * 100).rounded())
     let text = "\(grouped(cents / 100)),\(String(format: "%02d", cents % 100)) \(currency)"
     return amount < 0 ? "−" + text : text
@@ -131,25 +144,25 @@ struct CategoryBars: View {
     guard totals.count > limit, limit > 1 else { return totals }
     let kept = Array(totals.prefix(limit - 1))
     let rest = totals.dropFirst(limit - 1)
-    return kept + [CategoryTotal(category: "+\(rest.count) more", kzt: rest.reduce(0) { $0 + $1.kzt },
+    return kept + [CategoryTotal(category: "+\(rest.count) more", value: rest.reduce(0) { $0 + $1.value },
                                  count: rest.reduce(0) { $0 + $1.count })]
   }
 
   var body: some View {
     let shown = Self.fit(totals, limit: limit)
     // The widest bar is the largest total shown: the "+N more" one can outweigh the first.
-    let top = max(shown.map(\.kzt).max() ?? 1, 1)
+    let top = max(shown.map(\.value).max() ?? 1, 1)
     VStack(alignment: .leading, spacing: 6) {
       ForEach(shown, id: \.category) { total in
         VStack(alignment: .leading, spacing: 2) {
           HStack {
             Text(total.category.capitalized).font(.caption)
             Spacer(minLength: 4)
-            Text(Money.tenge(total.kzt)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text(Money.text(total.value)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           }
           GeometryReader { proxy in
             Capsule().fill(CategoryStyle(total.category, look: looks[total.category]).color.gradient)
-              .frame(width: max(4, proxy.size.width * CGFloat(max(total.kzt, 0) / top)))
+              .frame(width: max(4, proxy.size.width * CGFloat(max(total.value, 0) / top)))
           }
           .frame(height: 5)
         }

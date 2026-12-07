@@ -6,8 +6,8 @@ public struct Subscription: Codable, Hashable, Sendable, Identifiable {
   public var key: String
   public var merchant: String?
   public var category: String?
-  /// The latest charge in tenge, and in the currency it was charged in.
-  public var kzt: Double?
+  /// The latest charge in the base currency, and in the currency it was charged in.
+  public var value: Double?
   public var amount: Double?
   public var currency: String?
   /// The charge before, when the price changed.
@@ -25,13 +25,13 @@ public struct Subscription: Codable, Hashable, Sendable, Identifiable {
   /// The owner said it is a subscription.
   public var confirmed: Bool?
 
-  public init(key: String, merchant: String? = nil, category: String? = nil, kzt: Double? = nil, amount: Double? = nil,
+  public init(key: String, merchant: String? = nil, category: String? = nil, value: Double? = nil, amount: Double? = nil,
               currency: String? = nil, previous: Double? = nil, varies: Bool? = nil, bills: Int, last: String,
               next: String, interval: Int, stopped: Bool? = nil, confirmed: Bool? = nil) {
     self.key = key
     self.merchant = merchant
     self.category = category
-    self.kzt = kzt
+    self.value = value
     self.amount = amount
     self.currency = currency
     self.previous = previous
@@ -49,7 +49,7 @@ public struct Subscription: Codable, Hashable, Sendable, Identifiable {
   public var isStopped: Bool { stopped == true }
 
   /// What it costs a month: a monthly charge as it is, a yearly 45 000 ₸ is 3 750 ₸.
-  public var monthly: Double { (25...36).contains(interval) ? kzt ?? 0 : (kzt ?? 0) * 30.44 / Double(max(interval, 1)) }
+  public var monthly: Double { (25...36).contains(interval) ? value ?? 0 : (value ?? 0) * 30.44 / Double(max(interval, 1)) }
 
   /// The next charge's day, noon in `calendar`'s zone.
   public func nextDate(calendar: Calendar = .current) -> Date? {

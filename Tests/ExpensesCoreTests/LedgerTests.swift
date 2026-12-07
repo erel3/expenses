@@ -19,24 +19,24 @@ final class LedgerTests: XCTestCase {
   func testMonthsFollowTheLocalCalendarNotUTC() throws {
     // 2026-10-31 23:59 in Almaty is 18:59 UTC: October either way; 2026-11-01 00:30 local is
     // still October 31 in UTC, and must count for November.
-    let late = Push(time: "2026-11-01T00:30:00+05:00", app: "Kaspi.kz", title: "", body: "", amount: 1, kzt: 1)
+    let late = Push(time: "2026-11-01T00:30:00+05:00", app: "Kaspi.kz", title: "", body: "", amount: 1, value: 1)
     XCTAssertEqual(Ledger.inMonth([late], Month(year: 2026, month: 11), calendar: calendar).count, 1)
-    XCTAssertEqual(Ledger.inMonth(try payments(), Month(year: 2026, month: 10), calendar: calendar).map(\.kzt), [1000])
+    XCTAssertEqual(Ledger.inMonth(try payments(), Month(year: 2026, month: 10), calendar: calendar).map(\.value), [1000])
   }
 
   func testOwnQuestionsGroupTransfersByCardMostMoneyFirst() {
-    let transfer = { (key: String, kzt: Double, time: String) in
-      Push(time: time, app: "Kaspi statement", title: "", body: "", amount: kzt, kzt: kzt, merchant: "На карту Bank\(key)")
+    let transfer = { (key: String, value: Double, time: String) in
+      Push(time: time, app: "Kaspi statement", title: "", body: "", amount: value, value: value, merchant: "На карту Bank\(key)")
         .with { $0.transfer = true; $0.ownKey = key; $0.ownQuestion = true }
     }
     let questions = Ledger.ownQuestions([
       transfer("*0001", 100, "2026-11-01T12:00:00+05:00"),
       transfer("*0002", 900, "2026-11-02T12:00:00+05:00"),
       transfer("*0001", 50, "2026-11-03T12:00:00+05:00"),
-      Push(time: "2026-11-04T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 5, kzt: 5), // no question
+      Push(time: "2026-11-04T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 5, value: 5), // no question
     ])
     XCTAssertEqual(questions.map(\.key), ["*0002", "*0001"])
-    XCTAssertEqual(questions.last.map { [Double($0.count), $0.kzt] }, [2, 150])
+    XCTAssertEqual(questions.last.map { [Double($0.count), $0.value] }, [2, 150])
   }
 
   func testSubscriptionsComeFromParseJSAfterAReparse() throws {
@@ -61,7 +61,7 @@ final class LedgerTests: XCTestCase {
     let november = Ledger.inMonth(try payments(), Month(year: 2026, month: 11), calendar: calendar)
     let totals = Ledger.byCategory(november)
     XCTAssertEqual(totals.map(\.category), ["subscriptions", "food", "other", "transport"])
-    XCTAssertEqual(totals[1].kzt, 5572.22 - 204.5 + 18078, accuracy: 0.001)
+    XCTAssertEqual(totals[1].value, 5572.22 - 204.5 + 18078, accuracy: 0.001)
     XCTAssertEqual(totals[1].count, 3)
   }
 
@@ -81,7 +81,7 @@ final class LedgerTests: XCTestCase {
   }
 
   func testSnapshotKeepsThisAndLastMonthAndRoundTrips() throws {
-    let old = Push(time: "2026-09-10T10:00:00+05:00", app: "Kaspi.kz", title: "", body: "", amount: 5, kzt: 5)
+    let old = Push(time: "2026-09-10T10:00:00+05:00", app: "Kaspi.kz", title: "", body: "", amount: 5, value: 5)
     let snapshot = Snapshot(pushes: try payments() + [old], now: Fixtures.date("2026-11-25T10:00:00+05:00"), calendar: calendar)
     XCTAssertEqual(snapshot.payments.count, 7)
     let url = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())/snapshot.json")
@@ -96,7 +96,7 @@ final class LedgerTests: XCTestCase {
     XCTAssertFalse(Snapshot(updated: now.addingTimeInterval(-20 * 60)).isStale(now: now))
     XCTAssertTrue(Snapshot(updated: now.addingTimeInterval(-50 * 60)).isStale(now: now))
     XCTAssertTrue(Snapshot().isStale(now: now), "never written by the app")
-    let pushes = [Push(time: "2026-11-25T10:00:00+05:00", app: "Kaspi.kz", title: "", body: "", amount: 1, kzt: 1)]
+    let pushes = [Push(time: "2026-11-25T10:00:00+05:00", app: "Kaspi.kz", title: "", body: "", amount: 1, value: 1)]
     XCTAssertEqual(Snapshot(pushes: pushes, now: now).updated, now)
   }
 
@@ -316,7 +316,7 @@ final class LedgerTests: XCTestCase {
     let preview = try XCTUnwrap(previewed)
     XCTAssertEqual(preview.count, 1)
     XCTAssertEqual(preview.taken.first?.merchant, "SHOP")
-    XCTAssertEqual(preview.months.first, RulePreview.Month(month: "2026-12", kzt: 3000, count: 1))
+    XCTAssertEqual(preview.months.first, RulePreview.Month(month: "2026-12", value: 3000, count: 1))
 
     // An Ignore as broad as the title "Kaspi Gold" never takes a purchase out of spending.
     let heart = try XCTUnwrap(try parser.captured(data).first { $0.body.hasPrefix("Name") })
@@ -349,7 +349,7 @@ final class LedgerTests: XCTestCase {
     let line = Capture.notificationLine(given, at: at)
     let kaspi = try XCTUnwrap(try parser.reparse(line).first)
     XCTAssertEqual(kaspi.app, "Kaspi.kz")
-    XCTAssertEqual(kaspi.kzt, 2500)
+    XCTAssertEqual(kaspi.value, 2500)
     XCTAssertEqual(kaspi.merchant, "SMALL")
     XCTAssertEqual(kaspi.date, at)
     // Anything else is kept whole, never lost.
@@ -360,7 +360,7 @@ final class LedgerTests: XCTestCase {
     let typed = try parser.reparse(ManualEntry(what: "Coffee", category: "food", amount: 1500.5, date: at).line
       + "\n" + ManualEntry(what: "Taxi", category: "other", amount: 900, date: at.addingTimeInterval(60)).line)
     XCTAssertEqual(typed.map(\.merchant), ["Coffee", "Taxi"])
-    XCTAssertEqual(typed.map(\.kzt), [1500.5, 900])
+    XCTAssertEqual(typed.map(\.value), [1500.5, 900])
     XCTAssertEqual(typed.map { $0.category ?? "" }, ["food", ""])
   }
 
@@ -413,8 +413,8 @@ private extension Push {
   }
 
   func testSubscriptionHistoryAndNextCharge() throws {
-    func charge(_ time: String, _ kzt: Double, hidden: Bool = false) -> Push {
-      var push = Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: kzt, currency: "₸", kzt: kzt,
+    func charge(_ time: String, _ value: Double, hidden: Bool = false) -> Push {
+      var push = Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: value, currency: "₸", value: value,
                       merchant: "Music Plus", category: "subscriptions")
       push.recurring = "MUSIC PLUS"
       push.hidden = hidden ? true : nil
@@ -422,7 +422,7 @@ private extension Push {
     }
     let pushes = [charge("2026-10-05T12:00:00+05:00", 1999), charge("2026-11-05T12:00:00+05:00", 2499),
                   charge("2026-11-06T12:00:00+05:00", 2499, hidden: true)]
-    XCTAssertEqual(Ledger.history(pushes, of: "MUSIC PLUS").map(\.kzt), [2499, 1999], "newest first, hidden left out")
+    XCTAssertEqual(Ledger.history(pushes, of: "MUSIC PLUS").map(\.value), [2499, 1999], "newest first, hidden left out")
 
     let soon = Subscription(key: "A", bills: 3, last: "", next: "2026-12-10", interval: 30)
     let later = Subscription(key: "B", bills: 3, last: "", next: "2026-12-20", interval: 30)
@@ -437,5 +437,48 @@ private extension Push {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
     XCTAssertEqual(try decoder.decode(Snapshot.self, from: old).subscriptions, [], "a snapshot from before still reads")
+  }
+}
+
+final class CurrencyTests: XCTestCase {
+  private func push(_ time: String, _ amount: Double, _ currency: String, tenge: Double?) -> Push {
+    Push(time: time, app: "Kaspi.kz", title: "Kaspi Gold", body: "", amount: amount, currency: currency, value: tenge)
+  }
+
+  func testPaymentsBecomeTheBaseCurrency() {
+    // 1 USD = 500 ₸ = 0.9 EUR in November; 1 USD = 520 ₸ in December.
+    let rates: MonthlyRates = ["2026-11": ["kzt": 500, "eur": 0.9], "2026-12": ["kzt": 520]]
+    let pushes = [
+      push("2026-11-03T10:00:00+05:00", 5000, "₸", tenge: 5000),
+      push("2026-11-04T10:00:00+05:00", 9.99, "$", tenge: 5100),
+      push("2026-11-05T10:00:00+05:00", 9, "EUR", tenge: nil),
+      push("2026-12-01T10:00:00+05:00", -1040, "₸", tenge: -1040),
+      push("2023-01-01T10:00:00+05:00", 500, "₸", tenge: 500)
+    ]
+    let usd = Converter.convert(pushes, to: "USD", rates: rates).map(\.value)
+    XCTAssertEqual(usd, [10, 9.99, 10, -2, 1], "tenge at the month's rate; dollars as charged; euros via their rate; the nearest month")
+    XCTAssertEqual(Converter.convert(pushes, to: "KZT", rates: [:]), pushes, "tenge: nothing to do")
+    XCTAssertNil(Converter.convert([pushes[0]], to: "USD", rates: [:])[0].value, "no rate known")
+    let monthly = Subscription(key: "X", value: 2500, previous: 2000, bills: 3, last: "2026-11-10T10:00:00+05:00", next: "2026-12-10", interval: 30)
+    XCTAssertEqual(Converter.convert([monthly], to: "USD", rates: rates).map { [$0.value, $0.previous] }, [[5, 4]])
+  }
+
+  /// The real source: `EXPENSES_NETWORK_TEST=1 just test`. Asks two dates' USD rates, nothing else.
+  func testTheRateSourceAnswers() async throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["EXPENSES_NETWORK_TEST"] == "1")
+    try? FileManager.default.removeItem(at: RateSource.cacheURL("USD"))
+    let rates = await RateSource.rates(base: "USD", months: ["2024-06", "2026-11", "2019-01"])
+    XCTAssertEqual(Set(rates.keys), ["2024-06", "2026-11"], "nothing before the source starts")
+    let tenge = try XCTUnwrap(rates["2026-11"]?["kzt"])
+    XCTAssertTrue((300...800).contains(tenge), "₸ per $: \(tenge)")
+    let thisMonth = String(Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash)).prefix(7))
+    let current = await RateSource.rates(base: "USD", months: [thisMonth])
+    XCTAssertNotNil(current[thisMonth]?["kzt"], "the current month, from yesterday's rates")
+  }
+
+  func testCurrencyCodes() {
+    XCTAssertEqual(["₸", "$", "usd", "Доллар", nil].map(Currency.code), ["KZT", "USD", "USD", nil, nil])
+    XCTAssertEqual(Currency.symbol("KZT"), "₸")
+    XCTAssertEqual(Currency.symbol("GEL"), "GEL")
   }
 }

@@ -17,6 +17,24 @@ public enum ParserError: Error, CustomStringConvertible {
 /// file in node, so all agree on what a payment is: never port a parser or the duplicate rule to
 /// Swift.
 public final class Parser {
+  /// parse.js speaks tenge (`kzt`); the apps hold every amount as `value`, in the base currency
+  /// (the Reader converts when that is not tenge). One decoder, one renamed key.
+  static let decoder: JSONDecoder = {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .custom { path in
+      let key = path[path.count - 1]
+      return key.stringValue == "kzt" ? AnyKey("value") : key
+    }
+    return decoder
+  }()
+
+  private struct AnyKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init(_ string: String) { stringValue = string }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+  }
   private let context: JSContext
   private let reparseLines: JSValue
   private let parseStatementFunction: JSValue
@@ -70,12 +88,12 @@ public final class Parser {
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else {
       throw ParserError.result("no JSON came back")
     }
-    let pushes = try JSONDecoder().decode([Push].self, from: data)
+    let pushes = try Self.decoder.decode([Push].self, from: data)
     if let result { last = (result, edits) }
     let noted = stringify?.invokeMethod("stringify", withArguments: [notes])?.toString() ?? "[]"
-    report = (try? JSONDecoder().decode([MergeNote].self, from: Data(noted.utf8))) ?? []
+    report = (try? Self.decoder.decode([MergeNote].self, from: Data(noted.utf8))) ?? []
     let goneText = stringify?.invokeMethod("stringify", withArguments: [gone])?.toString() ?? "[]"
-    deleted = (try? JSONDecoder().decode([Push].self, from: Data(goneText.utf8))) ?? []
+    deleted = (try? Self.decoder.decode([Push].self, from: Data(goneText.utf8))) ?? []
     return pushes
   }
 
@@ -95,7 +113,7 @@ public final class Parser {
     let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
-    return try JSONDecoder().decode([Push].self, from: data)
+    return try Self.decoder.decode([Push].self, from: data)
   }
 
   /// Every rule, own ones first, each with its switch and what its example reads.
@@ -164,7 +182,7 @@ public final class Parser {
     let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
     guard let json, json.isString, let data = json.toString().data(using: .utf8), json.toString() != "null" else { return nil }
-    return try JSONDecoder().decode(T.self, from: data)
+    return try Self.decoder.decode(T.self, from: data)
   }
 
   /// The subscriptions among the last `reparse`'s payments, coming next first; none before one.
@@ -176,10 +194,16 @@ public final class Parser {
     let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
-    return try JSONDecoder().decode([Subscription].self, from: data)
+    return try Self.decoder.decode([Subscription].self, from: data)
   }
 
   /// Every category in use: parse.js's table, the ones corrections gave, then "other".
+  /// The currency totals are shown in (parse.js `baseCurrency`): "KZT" until one is chosen.
+  public func baseCurrency(edits: String) -> String {
+    let code: String? = try? call("baseCurrency", [edits])
+    return code ?? Currency.tenge
+  }
+
   public func categories(edits: String = "") -> [ExpenseCategory] {
     let list: [ExpenseCategory]? = try? call("categories", [edits])
     return list ?? [ExpenseCategory(name: "other")]

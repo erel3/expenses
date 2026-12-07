@@ -159,12 +159,12 @@ final class Monitor {
   /// is asked for only when the payments changed, or when the widget was showing stale numbers;
   /// otherwise the widget picks the new stamp up on its own timeline.
   private func handToWidget(_ pushes: [Push]) {
-    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions, categories: feed.categoryList)
+    let snapshot = Snapshot(pushes: pushes, subscriptions: feed.subscriptions, categories: feed.categoryList, base: feed.base)
     do {
       let shown = lastSnapshot ?? Snapshot.load(from: Store.snapshotURL)
       try snapshot.save(to: Store.snapshotURL)
       lastSnapshot = snapshot
-      if snapshot.payments != shown.payments || snapshot.subscriptions != shown.subscriptions || shown.isStale() { WidgetCenter.shared.reloadAllTimelines() }
+      if snapshot.differs(from: shown) { WidgetCenter.shared.reloadAllTimelines() }
     } catch {
       feed.problem = "Cannot hand payments to the widget: \(error.localizedDescription)"
     }

@@ -56,7 +56,7 @@ struct RulesView: View {
           Text("Bank off in Settings").font(.caption).foregroundStyle(.orange)
         }
         if let reads = rule.reads, let amount = reads.amount {
-          Text("reads \(Money.tenge(reads.kzt ?? amount))\(reads.merchant.map { " · \($0)" } ?? "")")
+          Text("reads \(Money.text(reads.value ?? amount, code: Currency.tenge))\(reads.merchant.map { " · \($0)" } ?? "")")
             .font(.caption).foregroundStyle(.green)
         }
       }

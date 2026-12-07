@@ -10,11 +10,11 @@ public enum SubscriptionAlerts {
   /// What was known of a subscription the last time: its latest price, and the expected day a
   /// missing charge was already told about (once per expected day).
   public struct Seen: Codable, Equatable, Sendable {
-    public var kzt: Double?
+    public var value: Double?
     public var missingTold: String?
 
-    public init(kzt: Double?, missingTold: String? = nil) {
-      self.kzt = kzt
+    public init(value: Double?, missingTold: String? = nil) {
+      self.value = value
       self.missingTold = missingTold
     }
   }
@@ -47,16 +47,16 @@ public enum SubscriptionAlerts {
     var alerts: [Alert] = []
     for sub in subscriptions {
       let before = seen?[sub.key]
-      var record = Seen(kzt: sub.kzt, missingTold: before?.missingTold)
+      var record = Seen(value: sub.value, missingTold: before?.missingTold)
       let name = sub.merchant ?? sub.key
       if seen != nil, !sub.isStopped {
         // A subscription the owner just marked one is no news to them.
         if before == nil, sub.confirmed != true {
           alerts.append(Alert(id: "new:" + sub.key, title: "New subscription: \(name)",
                               body: "\(price(sub)) \(sub.cadence), next \(day(sub.next))"))
-        } else if let was = sub.previous, sub.varies != true, let old = before?.kzt, let kzt = sub.kzt, old != kzt {
+        } else if let was = sub.previous, sub.varies != true, let old = before?.value, let value = sub.value, old != value {
           alerts.append(Alert(id: "price:" + sub.key, title: "\(name) changed its price",
-                              body: "Now \(Money.tenge(kzt)), was \(Money.tenge(was))"))
+                              body: "Now \(Money.text(value)), was \(Money.text(was))"))
         }
         if shift(sub.next, by: missingAfter) < today, before?.missingTold != sub.next {
           alerts.append(Alert(id: "missing:" + sub.key, title: "\(name): no charge yet",
@@ -111,7 +111,7 @@ public enum SubscriptionAlerts {
   }
 
   static func price(_ sub: Subscription) -> String {
-    (sub.varies == true ? "about " : "") + Money.tenge(sub.kzt ?? 0)
+    (sub.varies == true ? "about " : "") + Money.text(sub.value ?? 0)
   }
 
   /// "2026-12-15" as "15 Dec".

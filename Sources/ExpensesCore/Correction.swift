@@ -31,6 +31,8 @@ public enum Correction: Equatable, Sendable {
   case orderCategories([String])
   /// A merchant rule ("every WOLT payment") taken away.
   case removeMerchantCategory(merchant: String)
+  /// The currency totals are shown in ("USD"), on every device.
+  case baseCurrency(String)
 
   /// One JSON line, in the shape parse.js `readEdits` takes.
   public func line(at date: Date = .now) -> String {
@@ -62,6 +64,7 @@ public enum Correction: Equatable, Sendable {
     case .deleteCategory(let name): ["edit": "category-delete", "name": name]
     case .orderCategories(let names): ["edit": "category-order", "value": names]
     case .removeMerchantCategory(let merchant): ["edit": "category", "merchant": merchant, "value": NSNull()]
+    case .baseCurrency(let code): ["edit": "base-currency", "value": code]
     }
   }
 

@@ -205,14 +205,19 @@ struct WhatIsThisView: View {
         }
         Text("Reads \(preview.count) notification\(preview.count == 1 ? "" : "s") of \(NotificationsView.name(push.app))")
         ForEach(preview.months.prefix(6), id: \.month) { month in
-          LabeledContent(month.month, value: "\(month.kzt >= 0 ? "+" : "")\(Money.tenge(month.kzt)), \(month.count >= 0 ? "+" : "")\(month.count) payments")
+          let spent = "\(month.value >= 0 ? "+" : "")\(Money.text(month.value, code: Currency.tenge))"
+          LabeledContent(month.month, value: "\(spent), \(month.count >= 0 ? "+" : "")\(month.count) payments")
             .monospacedDigit()
         }
         ForEach(preview.taken.prefix(5), id: \.self) { taken in
           HStack {
             Text(taken.merchant ?? taken.title).lineLimit(1)
             Spacer()
-            if let kzt = taken.kzt { Text(Money.tenge(kzt)).monospacedDigit() } else { Text(RuleText.kindNames[taken.kind ?? ""] ?? "") }
+            if let value = taken.value {
+              Text(Money.text(value, code: Currency.tenge)).monospacedDigit()
+            } else {
+              Text(RuleText.kindNames[taken.kind ?? ""] ?? "")
+            }
           }
           .font(.caption)
         }
