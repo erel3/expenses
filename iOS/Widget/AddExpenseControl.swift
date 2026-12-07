@@ -7,7 +7,7 @@ struct AddExpenseControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "com.akim.expenses.add") {
       ControlWidgetButton(action: OpenAddExpenseIntent()) {
-        Label("Add Expense", systemImage: "plus.circle")
+        Label("Add Expense", systemImage: "tengesign.circle")
       }
     }
     .displayName("Add Expense")
