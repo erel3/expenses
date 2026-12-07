@@ -158,6 +158,21 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: new.appending(path: "iPhone-2026.json"), encoding: .utf8), "{\"a\":1}\n{\"a\":2}\n")
   }
 
+  func testASecurityCodeIsNeverSavedAndCashbackIsIgnored() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let code = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Вы совершаете платеж в SHOP 1 500 ₸\nКод: 000000"}"#)
+    let buy = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 500 ₸\nSHOP\nДоступно: 1 ₸"}"#)
+    XCTAssertFalse(parser.shouldSave(code))
+    XCTAssertTrue(parser.shouldSave(buy))
+    XCTAssertTrue(parser.shouldSave("not json"), "anything unexpected is saved: capture beats parsing")
+    let cashback = Capture.notificationLine(#"{"app":"Freedom","title":"Кешбэк за покупку","subtitle":"","body":"+165,8 ₸\nARBUZ"}"#,
+                                            at: Fixtures.date("2026-12-07T12:01:00+05:00"))
+    let pushes = try parser.reparse(buy + "\n" + cashback)
+    let uses = Ledger.uses(pushes)
+    XCTAssertEqual(uses[pushes.first { $0.merchant == "SHOP" }?.id ?? ""], .used)
+    XCTAssertEqual(uses[pushes.first { $0.title == "Кешбэк за покупку" }?.id ?? ""], .ignored)
+  }
+
   func testCapturedLinesReadAsThePushesTheyWere() throws {
     let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
     let at = Fixtures.date("2026-12-07T12:53:26+05:00")

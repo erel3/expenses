@@ -660,6 +660,7 @@ public enum RawPushes {
   @ViewBuilder static func mark(_ use: Ledger.Use) -> some View {
     switch use {
     case .used: Label("used", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+    case .ignored: Label("ignored", systemImage: "minus.circle").foregroundStyle(.secondary)
     case .unused: Label("not used", systemImage: "circle.dashed").foregroundStyle(.orange)
     case .hidden: Label("hidden", systemImage: "eye.slash").foregroundStyle(.secondary)
     }

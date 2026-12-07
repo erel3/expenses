@@ -23,6 +23,7 @@ public final class Parser {
   private let parseStatementFunction: JSValue
   private let subscriptionsFunction: JSValue
   private let capturedFunction: JSValue
+  private let shouldSaveFunction: JSValue
   /// The last reparse's result and corrections, still in JavaScript: what `subscriptions` reads.
   private var last: (pushes: JSValue, edits: String)?
 
@@ -41,6 +42,7 @@ public final class Parser {
     self.parseStatementFunction = context.objectForKeyedSubscript("parseStatement")
     self.subscriptionsFunction = context.objectForKeyedSubscript("subscriptions")
     self.capturedFunction = context.objectForKeyedSubscript("captured")
+    self.shouldSaveFunction = context.objectForKeyedSubscript("shouldSave")
   }
 
   /// The parse.js `just app` copies into the bundle's Resources.
@@ -65,6 +67,14 @@ public final class Parser {
     let pushes = try JSONDecoder().decode([Push].self, from: data)
     if let result { last = (result, edits) }
     return pushes
+  }
+
+  /// Whether Log Payment may write this line (`Capture.notificationLine`): false when a Don't save
+  /// rule (a security code) matches. Anything unexpected: true, capture beats parsing.
+  public func shouldSave(_ line: String) -> Bool {
+    guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)),
+          let result = shouldSaveFunction.call(withArguments: [object]), result.isBoolean else { return true }
+    return result.toBool()
   }
 
   /// Every push as captured, once, newest first, with the ids `reparse` gives: the Raw list.
