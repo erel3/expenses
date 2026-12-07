@@ -107,18 +107,26 @@ public struct ExpensesWidgetView: View {
       }
       CategoryBars(totals: Ledger.byCategory(month), limit: 4)
       nextLine
-      VStack(spacing: 7) {
-        ForEach(Array(Ledger.newestFirst(payments).prefix(6)), id: \.self) { push in
-          HStack(spacing: 8) {
-            CategoryIcon(category: push.shownCategory, size: 20)
-            Text(push.merchant ?? push.title).font(.caption).lineLimit(1)
-            Spacer(minLength: 4)
-            Text(Money.tenge(push.kzt ?? 0)).font(.caption.monospacedDigit())
-              .foregroundStyle((push.kzt ?? 0) < 0 ? .green : .primary)
-          }
-        }
+      // As many recent payments as the widget has room for: a fixed six overflowed it once the
+      // subscription line came (2026-12-07), and the top of the widget was cut off.
+      ViewThatFits(in: .vertical) {
+        ForEach([6, 5, 4, 3, 2], id: \.self) { count in recent(count) }
       }
       Spacer(minLength: 0)
+    }
+  }
+
+  private func recent(_ count: Int) -> some View {
+    VStack(spacing: 7) {
+      ForEach(Array(Ledger.newestFirst(payments).prefix(count)), id: \.self) { push in
+        HStack(spacing: 8) {
+          CategoryIcon(category: push.shownCategory, size: 20)
+          Text(push.merchant ?? push.title).font(.caption).lineLimit(1)
+          Spacer(minLength: 4)
+          Text(Money.tenge(push.kzt ?? 0)).font(.caption.monospacedDigit())
+            .foregroundStyle((push.kzt ?? 0) < 0 ? .green : .primary)
+        }
+      }
     }
   }
 

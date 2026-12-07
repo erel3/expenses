@@ -76,7 +76,13 @@ final class RenderTests: XCTestCase {
     }
     let next = [Subscription(key: "MUSIC PLUS", merchant: "MUSIC PLUS", kzt: 2499, bills: 14, last: "2026-10-27T12:00:00+05:00",
                              next: "2026-11-27", interval: 30)]
+    // A busy month: more categories than bars, many payments, a subscription line: the large
+    // widget must still fit (it overflowed and lost its top, 2026-12-07).
+    let busy = ["food", "transport", "transfers", "other", "subscriptions", "cash", "fees", "games"].enumerated().flatMap { index, category in
+      (0..<3).map { day in Self.payment("2026-11-\(10 + day + index)T1\(day):00:00+05:00", "MERCHANT \(index)", category, Double(1000 * (8 - index))) }
+    }
     let cases = [
+      Case(name: "large-busy", family: .systemLarge, size: CGSize(width: 364, height: 382), payments: busy, subscriptions: next),
       Case(name: "small", family: .systemSmall, size: CGSize(width: 170, height: 170), payments: payments),
       Case(name: "small-empty", family: .systemSmall, size: CGSize(width: 170, height: 170), payments: []),
       Case(name: "medium", family: .systemMedium, size: CGSize(width: 364, height: 170), payments: payments),

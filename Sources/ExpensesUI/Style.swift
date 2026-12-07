@@ -120,7 +120,8 @@ struct CategoryBars: View {
 
   var body: some View {
     let shown = Self.fit(totals, limit: limit)
-    let top = max(shown.first?.kzt ?? 1, 1)
+    // The widest bar is the largest total shown: the "+N more" one can outweigh the first.
+    let top = max(shown.map(\.kzt).max() ?? 1, 1)
     VStack(alignment: .leading, spacing: 6) {
       ForEach(shown, id: \.category) { total in
         VStack(alignment: .leading, spacing: 2) {
