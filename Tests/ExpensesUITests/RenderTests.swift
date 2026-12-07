@@ -236,6 +236,36 @@ final class RenderTests: XCTestCase {
     try renderWindow(ExpensesView(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }
 
+  /// Sample mode: a full app from made-up notifications, changes in memory only, the real
+  /// payments back when it ends.
+  @MainActor
+  func testSampleDataComesAndGoes() async throws {
+    let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appending(path: "expenses-capture/parse.js")
+    let reader = Reader(parser: try Parser(script: String(contentsOf: script, encoding: .utf8)))
+    let feed = Feed(pushes: Self.pushes)
+    var saved: [Correction] = []
+    feed.applyAll = { saved += $0 }
+    await feed.startSample(reader: reader, now: Self.now)
+    XCTAssertTrue(feed.isSample)
+    XCTAssertGreaterThan(Ledger.payments(feed.pushes).count, 80)
+    try renderWindow(ExpensesView(feed: feed, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-sample")
+    let coffee = try XCTUnwrap(feed.pushes.first { $0.merchant == "COFFEE BOOM" }?.id)
+    feed.apply(.hide(id: coffee))
+    for _ in 0..<50 where feed.pushes.first(where: { $0.id == coffee })?.isHidden != true {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertEqual(feed.pushes.first { $0.id == coffee }?.isHidden, true, "hidden in the sample")
+    XCTAssertEqual(saved, [], "nothing reached the app's saver")
+    feed.show(.empty)
+    XCTAssertTrue(feed.isSample, "an app read does not replace the sample")
+    feed.endSample()
+    XCTAssertFalse(feed.isSample)
+    XCTAssertEqual(feed.pushes, Self.pushes)
+    feed.apply(.hide(id: "x"))
+    XCTAssertEqual(saved, [.hide(id: "x")], "the app's saver is back")
+  }
+
   private func renderWindow(_ view: some View, name: String) throws {
     let window = NSWindow(contentViewController: NSHostingController(rootView: view))
     window.styleMask = [.titled, .closable, .resizable]

@@ -495,3 +495,27 @@ final class CurrencyTests: XCTestCase {
     XCTAssertEqual(Currency.symbol("GEL"), "GEL")
   }
 }
+
+final class SampleTests: XCTestCase {
+  /// The sample reads as a full app: every line read by a built-in rule but the one advert, the
+  /// subscriptions found, the categories given, a refund and a payback, nothing in the future.
+  func testTheSampleReadsLikeRealNotifications() async throws {
+    let now = Fixtures.date("2026-12-07T15:00:00+05:00")
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Almaty")!
+    let loaded = Sample.loaded(now: now, calendar: calendar)
+    XCTAssertEqual(loaded, Sample.loaded(now: now, calendar: calendar), "the same sample every time")
+    let reader = Reader(parser: try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8)))
+    let reading = try await reader.read(loaded)
+    let payments = Ledger.payments(reading.pushes)
+    XCTAssertGreaterThan(payments.count, 80)
+    XCTAssertTrue(reading.pushes.allSatisfy { ($0.date ?? now) <= now })
+    XCTAssertEqual(Set(reading.subscriptions.map(\.merchant)), ["SPOTIFY", "APPLE.COM/BILL"])
+    XCTAssertTrue(payments.contains { $0.merchant == "WOLT.COM" && ($0.value ?? 0) < 0 }, "the refund")
+    XCTAssertTrue(payments.contains { $0.app == "Kaspi.kz" && ($0.value ?? 0) < 0 && $0.merchant != "WOLT.COM" }, "a friend paying back")
+    XCTAssertTrue(Ledger.notSpending(reading.pushes).contains { $0.app == "Halyk" }, "the salary, greyed")
+    XCTAssertEqual(payments.filter { $0.category == nil }.map(\.merchant), [], "every shop has a category")
+    let unused = reading.captured.filter { reading.uses[$0.id ?? ""] == .unused }
+    XCTAssertEqual(unused.map(\.body), ["Скидки недели: до −30% на технику в Kaspi Магазине"])
+  }
+}
