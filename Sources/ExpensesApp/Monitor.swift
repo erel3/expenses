@@ -30,6 +30,7 @@ final class Monitor {
   func start() {
     feed.apply = { [weak self] correction in self?.apply(correction) }
     feed.add = { [weak self] entry in self?.add(entry) }
+    feed.changeRule = { [weak self] change in self?.changeRule(change) }
     // A newly installed widget has no timeline until its app asks for one.
     WidgetCenter.shared.reloadAllTimelines()
     Task {
@@ -63,6 +64,11 @@ final class Monitor {
   /// window, the widget and the iPhone (through iCloud) all see it.
   func apply(_ correction: Correction) {
     write { try correction.append(to: ICloud.editsFile(in: $0)) }
+  }
+
+  /// A rule added, changed, switched or deleted: appended to this install's rules file.
+  func changeRule(_ change: RuleChange) {
+    write { try change.append(to: ICloud.rulesFile(in: $0)) }
   }
 
   /// A payment typed in the window: appended to this install's data file.
@@ -127,12 +133,13 @@ final class Monitor {
       return
     }
     do {
-      let pushes = try parser.reparse(loaded.data, edits: loaded.edits)
+      let pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
       lastLoaded = loaded
       feed.pushes = pushes
       feed.categories = parser.categories(edits: loaded.edits)
       feed.subscriptions = (try? parser.subscriptions()) ?? []
-      feed.captured = (try? parser.captured(loaded.data)) ?? []
+      feed.captured = (try? parser.captured(loaded.data, rules: loaded.rules)) ?? []
+      feed.rules = (try? parser.rules(loaded.rules)) ?? []
       feed.problem = nil
       handToWidget(pushes)
       notify()

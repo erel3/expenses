@@ -75,19 +75,26 @@ public enum ICloud {
     folder.appending(path: "edits-\(device)-\(id).json")
   }
 
+  /// This install's own rules and rule switches.
+  public static func rulesFile(in folder: URL, id: String = installID) -> URL {
+    folder.appending(path: "rules-\(device)-\(id).json")
+  }
+
   public struct Files: Equatable {
     public var data: [URL]
     public var edits: [URL]
+    public var rules: [URL] = []
   }
 
   /// What to read: every data file (captures, typed entries, statements, the migrated copies) and
-  /// every edits file. A file iCloud evicted shows as ".<name>.icloud" and counts under its real
+  /// every edits file, every rules file. A file iCloud evicted shows as ".<name>.icloud" and counts under its real
   /// name, so it can be asked for.
   public static func files(in folder: URL) -> Files {
     let names = names(in: folder).filter { $0.hasSuffix(".json") && $0 != "upload.json" }
     return Files(
-      data: names.filter { !$0.hasPrefix("edits-") }.map { folder.appending(path: $0) },
-      edits: names.filter { $0.hasPrefix("edits-") }.map { folder.appending(path: $0) }
+      data: names.filter { !$0.hasPrefix("edits-") && !$0.hasPrefix("rules-") }.map { folder.appending(path: $0) },
+      edits: names.filter { $0.hasPrefix("edits-") }.map { folder.appending(path: $0) },
+      rules: names.filter { $0.hasPrefix("rules-") }.map { folder.appending(path: $0) }
     )
   }
 

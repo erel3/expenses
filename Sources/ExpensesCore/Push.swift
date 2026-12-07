@@ -22,6 +22,8 @@ public struct Push: Codable, Hashable, Sendable {
   public var id: String?
   /// Hidden by a correction: out of every total, listed only on request.
   public var hidden: Bool?
+  /// A notification no rule reads, marked "seen, nothing to do" (an ad): off the not-handled count.
+  public var seen: Bool?
   /// What corrections changed: "category", "amount".
   public var edited: [String]?
   /// No spending, listed greyed: "income" (salary, ATM cash-in, other banks), "own" (the Kaspi

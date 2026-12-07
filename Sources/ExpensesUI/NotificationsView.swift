@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Every notification Log Payment saved, by app, each marked by what became of it: read (a payment,
 /// a greyed row, folded into a statement row), ignored (a rule knows it is no money), not handled
-/// (no rule knows it, a repeat, a push the statement did not list), hidden.
+/// (no rule knows it), seen (no rule, nothing to do), hidden, repeat (a repeat, or a push the
+/// statement replaced: nothing to do either).
 struct NotificationsView: View {
   let feed: Feed
   let now: Date
@@ -12,14 +13,14 @@ struct NotificationsView: View {
   /// The notifications, not the payments typed in by hand.
   static func notifications(_ feed: Feed) -> [Push] { feed.captured.filter { $0.app != "Manual" } }
 
-  /// What no rule took (hidden ones left out): the tab's badge.
+  /// What no rule took and nobody looked at: the tab's badge.
   @MainActor static func notHandled(_ feed: Feed) -> [Push] {
     let uses = Ledger.uses(feed.pushes)
     return notifications(feed).filter { use(of: $0, in: uses) == .unused }
   }
 
   static func use(of push: Push, in uses: [String: Ledger.Use]) -> Ledger.Use {
-    push.id.flatMap { uses[$0] } ?? .unused
+    push.id.flatMap { uses[$0] } ?? .repeated
   }
 
   var body: some View {
@@ -54,7 +55,8 @@ struct NotificationsView: View {
   /// "98 read · 40 ignored · 5 not handled"
   static func counts(_ pushes: [Push], _ uses: [String: Ledger.Use]) -> String {
     let marks = pushes.map { use(of: $0, in: uses) }
-    let parts: [(Ledger.Use, String)] = [(.used, "read"), (.ignored, "ignored"), (.unused, "not handled"), (.hidden, "hidden")]
+    let parts: [(Ledger.Use, String)] = [(.unused, "not handled"), (.used, "read"), (.ignored, "ignored"), (.seen, "seen"),
+                                         (.hidden, "hidden"), (.repeated, "repeats")]
     return parts.compactMap { use, name in
       let count = marks.filter { $0 == use }.count
       return count == 0 ? nil : "\(count) \(name)"
@@ -66,12 +68,14 @@ struct NotificationsView: View {
     case .used: Label("read", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
     case .ignored: Label("ignored", systemImage: "minus.circle").foregroundStyle(.secondary)
     case .unused: Label("not handled", systemImage: "circle.dashed").foregroundStyle(.orange)
+    case .seen: Label("seen", systemImage: "eye").foregroundStyle(.secondary)
     case .hidden: Label("hidden", systemImage: "eye.slash").foregroundStyle(.secondary)
+    case .repeated: Label("repeat", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
     }
   }
 }
 
-/// One app's notifications: what no rule took first, then everything, newest first.
+/// One app's notifications: its rules, what no rule took, then everything, newest first.
 struct AppNotifications: View {
   let app: String
   let pushes: [Push]
@@ -82,9 +86,31 @@ struct AppNotifications: View {
   var body: some View {
     let uses = Ledger.uses(feed.pushes)
     let open = pushes.filter { NotificationsView.use(of: $0, in: uses) == .unused }
+    let rules = feed.rules.filter { $0.isFor(app: app) }
     return List {
+      Section {
+        NavigationLink {
+          RulesView(app: app, feed: feed)
+        } label: {
+          LabeledContent("Rules", value: "\(rules.filter { $0.enabled != false }.count) on")
+        }
+      }
       if !open.isEmpty {
-        Section("Not handled") { ForEach(open, id: \.self) { row($0, uses) } }
+        Section {
+          ForEach(open, id: \.self) { row($0, uses) }
+        } header: {
+          HStack {
+            Text("Not handled")
+            Spacer()
+            // Ads and the like: looked at, nothing to do. Unlike Hide, never touches money: a rule
+            // made later still reads them.
+            if feed.apply != nil {
+              Button("Mark All Seen") { for id in open.compactMap(\.id) { feed.apply?(.seen(id: id)) } }
+                .font(.caption)
+                .buttonStyle(.borderless)
+            }
+          }
+        }
       }
       Section("All") { ForEach(pushes, id: \.self) { row($0, uses) } }
     }
@@ -106,11 +132,11 @@ struct AppNotifications: View {
     }
     .padding(.vertical, 2)
     .opacity(use == .hidden ? 0.45 : 1)
-    // An ad, a broken test entry: hidden (the line itself stays in the file). Only what reparse
-    // listed can be: a repeat or a push the statement replaced is not there.
+    // Only what reparse listed: a repeat or a push the statement replaced is not there.
     .contextMenu {
       if feed.apply != nil, let id = push.id {
-        if use == .unused { Button("Hide", role: .destructive) { feed.apply?(.hide(id: id)) } }
+        if use == .unused { Button("Seen, Nothing to Do") { feed.apply?(.seen(id: id)) } }
+        if use == .seen { Button("Not Seen") { feed.apply?(.unseen(id: id)) } }
         if use == .hidden { Button("Unhide") { feed.apply?(.unhide(id: id)) } }
       }
     }

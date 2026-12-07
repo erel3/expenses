@@ -27,6 +27,7 @@ final class PhoneModel {
   private init() {
     feed.apply = { [weak self] correction in self?.write { try correction.append(to: ICloud.editsFile(in: $0)) } }
     feed.add = { [weak self] entry in self?.write { try ICloud.append(entry.line, to: ICloud.dataFile(in: $0)) } }
+    feed.changeRule = { [weak self] change in self?.write { try change.append(to: ICloud.rulesFile(in: $0)) } }
   }
 
   /// A correction or a typed payment: appended to this install's own file, then read again; the
@@ -106,10 +107,11 @@ final class PhoneModel {
     feed.updated = .now
     do {
       if loaded != lastLoaded {
-        feed.pushes = try parser.reparse(loaded.data, edits: loaded.edits)
+        feed.pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
         feed.categories = parser.categories(edits: loaded.edits)
         feed.subscriptions = (try? parser.subscriptions()) ?? []
-        feed.captured = (try? parser.captured(loaded.data)) ?? []
+        feed.captured = (try? parser.captured(loaded.data, rules: loaded.rules)) ?? []
+        feed.rules = (try? parser.rules(loaded.rules)) ?? []
         lastLoaded = loaded
       }
       feed.problem = files.data.isEmpty ? "No payments yet: add one, or set up automatic capture" : nil

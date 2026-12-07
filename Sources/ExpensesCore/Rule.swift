@@ -1,0 +1,170 @@
+import Foundation
+
+/// A rule that reads one kind of bank notification (parse.js `BUILT_IN_RULES`, or one the owner
+/// made), in the shape parse.js takes. `builtIn`, `enabled` and `reads` come from parse.js
+/// `ruleList` and are never written.
+public struct Rule: Codable, Hashable, Identifiable, Sendable {
+  public var id: String
+  /// Part of the notification's app name ("Kaspi" for "Kaspi.kz").
+  public var app: String
+  /// payment, refund, transfer, money-in, own, ignore, dont-save
+  public var kind: String
+  public var when: When?
+  public var amount: Amount?
+  /// "brackets": the tenge in brackets after a foreign amount, "95,88 $ (43 674,30 ₸)".
+  public var local: String?
+  public var merchant: Merchant?
+  public var example: Example?
+  public var builtIn: Bool?
+  public var enabled: Bool?
+  public var reads: Reads?
+
+  public struct When: Codable, Hashable, Sendable {
+    public var title: Test?
+    public var body: Test?
+    public init(title: Test? = nil, body: Test? = nil) {
+      self.title = title
+      self.body = body
+    }
+  }
+
+  /// Starts with, contains, or has a line starting with: one word or any of several.
+  public struct Test: Codable, Hashable, Sendable {
+    public var starts: Words?
+    public var contains: Words?
+    public var line: Words?
+    public init(starts: Words? = nil, contains: Words? = nil, line: Words? = nil) {
+      self.starts = starts
+      self.contains = contains
+      self.line = line
+    }
+  }
+
+  /// After a word, or at the start of the body; `regex` (named groups) only in built-in rules.
+  public struct Amount: Codable, Hashable, Sendable {
+    public var after: String?
+    public var start: Bool?
+    public var regex: String?
+    public init(after: String? = nil, start: Bool? = nil) {
+      self.after = after
+      self.start = start
+    }
+  }
+
+  /// The line after a word, the title after one of some words, or the title itself.
+  public struct Merchant: Codable, Hashable, Sendable {
+    public var lineAfter: String?
+    public var titleAfter: Words?
+    public var title: Bool?
+    public init(lineAfter: String? = nil, titleAfter: Words? = nil, title: Bool? = nil) {
+      self.lineAfter = lineAfter
+      self.titleAfter = titleAfter
+      self.title = title
+    }
+  }
+
+  public struct Example: Codable, Hashable, Sendable {
+    public var title: String?
+    public var body: String?
+    public init(title: String? = nil, body: String? = nil) {
+      self.title = title
+      self.body = body
+    }
+  }
+
+  /// What the rule reads from its example.
+  public struct Reads: Codable, Hashable, Sendable {
+    public var amount: Double?
+    public var currency: String?
+    public var kzt: Double?
+    public var merchant: String?
+    public init(amount: Double? = nil, currency: String? = nil, kzt: Double? = nil, merchant: String? = nil) {
+      self.amount = amount
+      self.currency = currency
+      self.kzt = kzt
+      self.merchant = merchant
+    }
+  }
+
+  /// One word as a string, several as a list: both forms parse.js takes.
+  public struct Words: Codable, Hashable, Sendable {
+    public var all: [String]
+    public init(_ all: [String]) { self.all = all }
+    public init(from decoder: Decoder) throws {
+      let container = try decoder.singleValueContainer()
+      if let list = try? container.decode([String].self) {
+        all = list
+      } else {
+        all = [try container.decode(String.self)]
+      }
+    }
+    public func encode(to encoder: Encoder) throws {
+      var container = encoder.singleValueContainer()
+      if all.count == 1 { try container.encode(all[0]) } else { try container.encode(all) }
+    }
+  }
+
+  public init(id: String, app: String, kind: String, when: When? = nil, amount: Amount? = nil, local: String? = nil,
+              merchant: Merchant? = nil, example: Example? = nil) {
+    self.id = id
+    self.app = app
+    self.kind = kind
+    self.when = when
+    self.amount = amount
+    self.local = local
+    self.merchant = merchant
+    self.example = example
+  }
+
+  /// The kinds a rule can give, in the order the editor offers them.
+  public static let kinds = ["payment", "refund", "transfer", "money-in", "own", "ignore", "dont-save"]
+  /// The kinds that need an amount.
+  public static let moneyKinds: Set<String> = ["payment", "refund", "transfer", "money-in", "own"]
+
+  /// Whether this rule is for notifications of `app` ("Kaspi" for "Kaspi.kz"), as parse.js matches.
+  public func isFor(app name: String) -> Bool { name.lowercased().contains(app.lowercased()) }
+
+  /// A new own rule's id.
+  public static func newID() -> String { "own-" + UUID().uuidString.prefix(8).lowercased() }
+
+  /// The rule as written: without what `ruleList` added.
+  var stored: Rule {
+    var rule = self
+    rule.builtIn = nil
+    rule.enabled = nil
+    rule.reads = nil
+    return rule
+  }
+}
+
+/// A change to the rules, appended to this install's rules-<device>-<id>.json; parse.js
+/// `readRules` takes the last line per rule id, every device's together.
+public enum RuleChange: Equatable, Sendable {
+  /// An own rule added or changed.
+  case save(Rule)
+  /// Any rule, built-in or own, switched off or on.
+  case enable(id: String, on: Bool)
+  /// An own rule gone.
+  case delete(id: String)
+
+  public func line(at date: Date = .now) -> String {
+    let formatter = ISO8601DateFormatter()
+    formatter.timeZone = .current
+    var fields: [String: Any] = ["time": formatter.string(from: date)]
+    switch self {
+    case .save(let rule):
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+      let data = (try? encoder.encode(rule.stored)) ?? Data()
+      fields["rule"] = (try? JSONSerialization.jsonObject(with: data)) ?? [:]
+    case .enable(let id, let on): fields[on ? "rule-on" : "rule-off"] = id
+    case .delete(let id): fields["rule-delete"] = id
+    }
+    let data = (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
+    return String(bytes: data, encoding: .utf8) ?? ""
+  }
+
+  public func append(to file: URL, at date: Date = .now) throws {
+    try ICloud.append(line(at: date), to: file)
+  }
+}

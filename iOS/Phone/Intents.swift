@@ -24,8 +24,9 @@ struct LogPaymentIntent: AppIntent {
   func perform() async throws -> some IntentResult {
     guard let folder = ICloud.documents else { throw LibraryError("Turn on iCloud Drive for Expenses") }
     let line = Capture.notificationLine(notification)
-    // A security code (a Don't save rule) leaves no trace: not written, not read.
-    if let parser = try? Parser(), !parser.shouldSave(line) { return .result() }
+    // A security code (a Don't save rule, built-in or own) leaves no trace: not written, not read.
+    let rules = (try? Library.read(ICloud.files(in: folder).rules)) ?? ""
+    if let parser = try? Parser(), !parser.shouldSave(line, rules: rules) { return .result() }
     try ICloud.append(line, to: ICloud.dataFile(in: folder))
     await PhoneModel.shared.refresh()
     return .result()

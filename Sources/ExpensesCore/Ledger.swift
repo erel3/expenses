@@ -108,14 +108,16 @@ public enum Ledger {
   /// repeat, a push the statement did not list).
   /// `ignored`: a rule knows it and it is no money (cashback, an order status); `unused`: no rule
   /// knows it, a repeat, or a push the statement did not list.
-  public enum Use: Sendable { case used, ignored, unused, hidden }
+  /// What became of a captured notification. `seen`: no rule reads it, marked nothing to do.
+  /// `repeated`: not among the payments at all (a repeat, or a push the statement replaced).
+  public enum Use: Sendable { case used, ignored, unused, seen, hidden, repeated }
 
   /// By push id, from a reparse's result; an id missing here was not used.
   public static func uses(_ pushes: [Push]) -> [String: Use] {
     var out: [String: Use] = [:]
     for push in pushes {
       let use: Use = push.isHidden ? .hidden : push.kind == "ignore" ? .ignored
-        : push.isPayment || push.kind != nil ? .used : .unused
+        : push.isPayment || push.kind != nil ? .used : push.seen == true ? .seen : .unused
       for id in [push.id].compactMap({ $0 }) + (push.aliases ?? []) { out[id] = use }
     }
     return out

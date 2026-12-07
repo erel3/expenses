@@ -19,6 +19,10 @@ public final class Feed {
   @ObservationIgnored public var apply: ((Correction) -> Void)?
   /// Saves a payment typed in (appended to the app's data file); nil: no Add button.
   @ObservationIgnored public var add: ((ManualEntry) -> Void)?
+  /// Every rule (parse.js `ruleList`): own ones first, each with its switch.
+  public var rules: [Rule] = []
+  /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
+  @ObservationIgnored public var changeRule: ((RuleChange) -> Void)?
 
   public init(pushes: [Push] = [], problem: String? = nil, updated: Date? = nil,
               categories: [String] = ["food", "transport", "subscriptions", "other"]) {

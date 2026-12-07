@@ -10,6 +10,9 @@ public enum Correction: Equatable, Sendable {
   case amount(id: String, value: Double)
   case hide(id: String)
   case unhide(id: String)
+  /// A notification no rule reads, looked at: nothing to do. Never touches money.
+  case seen(id: String)
+  case unseen(id: String)
   /// Transfers whose details hold `value` ("*0000", a card's end) go to the owner's own account.
   case own(value: String)
   /// The answer "not mine" (or an own account taken back): those transfers are spending.
@@ -28,6 +31,8 @@ public enum Correction: Equatable, Sendable {
     case .amount(let id, let value): fields.merge(["edit": "amount", "id": id, "value": value]) { $1 }
     case .hide(let id): fields.merge(["edit": "hide", "id": id]) { $1 }
     case .unhide(let id): fields.merge(["edit": "unhide", "id": id]) { $1 }
+    case .seen(let id): fields.merge(["edit": "seen", "id": id]) { $1 }
+    case .unseen(let id): fields.merge(["edit": "unseen", "id": id]) { $1 }
     case .own(let value): fields.merge(["edit": "own", "value": value]) { $1 }
     case .notOwn(let value): fields.merge(["edit": "not-own", "value": value]) { $1 }
     case .subscription(let merchant, let yes): fields.merge(["edit": "subscription", "merchant": merchant, "value": yes ? "yes" : "no"]) { $1 }

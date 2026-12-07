@@ -158,6 +158,38 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: new.appending(path: "iPhone-2026.json"), encoding: .utf8), "{\"a\":1}\n{\"a\":2}\n")
   }
 
+  func testOwnRulesSwitchesAndSeen() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let builtIn = try parser.rules()
+    XCTAssertGreaterThan(builtIn.count, 10, "every built-in rule decodes, the regex and word lists too")
+    XCTAssertTrue(builtIn.allSatisfy { $0.builtIn == true && $0.enabled == true })
+    XCTAssertEqual(builtIn.first { $0.id == "kaspi-purchase" }?.reads?.merchant, "SOME SHOP")
+
+    let ad = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Гид","subtitle":"","body":"Новые предложения"}"#)
+    let buy = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 500 ₸\nSHOP\nДоступно: 1 ₸"}"#)
+    let own = Rule(id: "own-ads", app: "Kaspi", kind: "ignore", when: .init(title: .init(starts: .init(["Kaspi Гид"]))))
+    let saved = RuleChange.save(own).line(at: Fixtures.date("2026-12-07T12:00:00+05:00"))
+    XCTAssertFalse(saved.contains("builtIn"), "what ruleList adds is never written")
+    let off = RuleChange.enable(id: "kaspi-purchase", on: false).line(at: Fixtures.date("2026-12-07T12:00:01+05:00"))
+    let rules = saved + "\n" + off
+    XCTAssertEqual(try parser.rules(rules).first, { var rule = own; rule.builtIn = false; rule.enabled = true; return rule }())
+
+    let pushes = try parser.reparse(ad + "\n" + buy, rules: rules)
+    var uses = Ledger.uses(pushes)
+    XCTAssertEqual(uses[pushes.first { $0.title == "Kaspi Гид" }?.id ?? ""], .ignored, "the own rule reads the ad")
+    let purchase = try XCTUnwrap(pushes.first { $0.title == "Kaspi Gold" }?.id)
+    XCTAssertEqual(uses[purchase], .unused, "kaspi-purchase is off")
+
+    let seen = Correction.seen(id: purchase).line()
+    uses = Ledger.uses(try parser.reparse(ad + "\n" + buy, edits: seen, rules: rules))
+    XCTAssertEqual(uses[purchase], .seen)
+    uses = Ledger.uses(try parser.reparse(ad + "\n" + buy, edits: seen))
+    XCTAssertEqual(uses[purchase], .used, "seen never touches money: switched on again, it counts")
+    let dontSave = RuleChange.save(Rule(id: "own-ads", app: "Kaspi", kind: "dont-save", when: own.when))
+      .line(at: Fixtures.date("2026-12-07T12:00:02+05:00"))
+    XCTAssertFalse(parser.shouldSave(ad, rules: rules + "\n" + dontSave))
+  }
+
   func testASecurityCodeIsNeverSavedAndCashbackIsIgnored() throws {
     let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
     let code = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Вы совершаете платеж в SHOP 1 500 ₸\nКод: 000000"}"#)

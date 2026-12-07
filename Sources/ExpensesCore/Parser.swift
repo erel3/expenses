@@ -24,6 +24,7 @@ public final class Parser {
   private let subscriptionsFunction: JSValue
   private let capturedFunction: JSValue
   private let shouldSaveFunction: JSValue
+  private let ruleListFunction: JSValue
   /// The last reparse's result and corrections, still in JavaScript: what `subscriptions` reads.
   private var last: (pushes: JSValue, edits: String)?
 
@@ -43,6 +44,7 @@ public final class Parser {
     self.subscriptionsFunction = context.objectForKeyedSubscript("subscriptions")
     self.capturedFunction = context.objectForKeyedSubscript("captured")
     self.shouldSaveFunction = context.objectForKeyedSubscript("shouldSave")
+    self.ruleListFunction = context.objectForKeyedSubscript("ruleList")
   }
 
   /// The parse.js `just app` copies into the bundle's Resources.
@@ -54,11 +56,12 @@ public final class Parser {
   }
 
   /// Every data file's text joined -> every push, oldest first, probes and repeats dropped, the
-  /// corrections in `edits` (every edits file's text joined) applied.
-  public func reparse(_ text: String, edits: String = "") throws -> [Push] {
+  /// corrections in `edits` (every edits file's text joined) applied, read by the rules in force
+  /// (`rules`: every rules file's text joined).
+  public func reparse(_ text: String, edits: String = "", rules: String = "") throws -> [Push] {
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
-    let result = reparseLines.call(withArguments: [text, edits])
+    let result = reparseLines.call(withArguments: [text, edits, NSNull(), rules])
     let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else {
@@ -71,21 +74,33 @@ public final class Parser {
 
   /// Whether Log Payment may write this line (`Capture.notificationLine`): false when a Don't save
   /// rule (a security code) matches. Anything unexpected: true, capture beats parsing.
-  public func shouldSave(_ line: String) -> Bool {
+  public func shouldSave(_ line: String, rules: String = "") -> Bool {
     guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)),
-          let result = shouldSaveFunction.call(withArguments: [object]), result.isBoolean else { return true }
+          let result = shouldSaveFunction.call(withArguments: [object, rules]), result.isBoolean else { return true }
     return result.toBool()
   }
 
-  /// Every push as captured, once, newest first, with the ids `reparse` gives: the Raw list.
-  public func captured(_ text: String) throws -> [Push] {
+  /// Every push as captured, once, newest first, with the ids `reparse` gives: the Notifications list.
+  public func captured(_ text: String, rules: String = "") throws -> [Push] {
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
-    let result = capturedFunction.call(withArguments: [text])
+    let result = capturedFunction.call(withArguments: [text, rules])
     let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
     return try JSONDecoder().decode([Push].self, from: data)
+  }
+
+  /// Every rule, own ones first, each with its switch and what its example reads.
+  public func rules(_ rules: String = "") throws -> [Rule] {
+    guard !ruleListFunction.isUndefined else { return [] }
+    var thrown: String?
+    context.exceptionHandler = { _, value in thrown = value?.toString() }
+    let result = ruleListFunction.call(withArguments: [rules])
+    let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
+    if let thrown { throw ParserError.result(thrown) }
+    guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
+    return try JSONDecoder().decode([Rule].self, from: data)
   }
 
   /// The subscriptions among the last `reparse`'s payments, coming next first; none before one.

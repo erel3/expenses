@@ -116,6 +116,21 @@ final class RenderTests: XCTestCase {
     }, updated: Self.now)
     captured.captured = Ledger.newestFirst(captured.pushes) + [Self.payment("2026-11-25T12:00:00+05:00", "REPEAT", "", 1)]
     try renderWindow(ExpensesView(feed: captured, now: Self.now, calendar: Self.calendar, tab: .notifications) { EmptyView() }, name: "window-raw")
+    captured.rules = [
+      Rule(id: "own-ads", app: "Kaspi", kind: "ignore", when: .init(title: .init(starts: .init(["Kaspi Гид"])))),
+      Rule(id: "kaspi-purchase", app: "Kaspi", kind: "payment", when: .init(body: .init(line: .init(["Покупка:"]))),
+           example: .init(title: "Kaspi Gold", body: "Покупка: 2 500 ₸\nSMALL\nДоступно: 1 ₸"))
+    ]
+    captured.rules[1].builtIn = true
+    captured.rules[1].enabled = false
+    captured.rules[1].reads = .init(amount: 2500, currency: "₸", kzt: 2500, merchant: "SMALL")
+    try renderWindow(NavigationStack { RulesView(app: "Kaspi.kz", feed: captured) }, name: "rules")
+    try renderWindow(AppNotifications(app: "Kaspi.kz", pushes: captured.captured, feed: captured, now: Self.now, calendar: Self.calendar),
+                     name: "app-notifications")
+    let purchase = Rule(id: "own-x", app: "Kaspi.kz", kind: "payment", when: .init(body: .init(line: .init(["Оплата:"]))),
+                        amount: .init(after: "Оплата:"), merchant: .init(lineAfter: "Оплата:"))
+    try renderWindow(RuleEditor(rule: purchase, isNew: true) { _ in }, name: "rule-editor")
+    try renderWindow(RuleEditor(rule: Rule(id: "own-y", app: "Kaspi.kz", kind: "dont-save"), isNew: true) { _ in }, name: "rule-editor-dont-save")
     var card = Push(time: "2026-11-20T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 9000,
                     currency: "₸", kzt: 9000, merchant: "На карту Halyk Bank*0001", category: "transfers", id: "q1")
     card.transfer = true
