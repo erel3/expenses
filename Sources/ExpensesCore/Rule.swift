@@ -30,15 +30,19 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
     }
   }
 
-  /// Starts with, contains, or has a line starting with: one word or any of several.
+  /// Starts with, contains, has a line starting with, does not contain: each one word or any of
+  /// several; every test given must hold.
   public struct Test: Codable, Hashable, Sendable {
     public var starts: Words?
     public var contains: Words?
     public var line: Words?
-    public init(starts: Words? = nil, contains: Words? = nil, line: Words? = nil) {
+    /// None of the words anywhere.
+    public var without: Words?
+    public init(starts: Words? = nil, contains: Words? = nil, line: Words? = nil, without: Words? = nil) {
       self.starts = starts
       self.contains = contains
       self.line = line
+      self.without = without
     }
   }
 

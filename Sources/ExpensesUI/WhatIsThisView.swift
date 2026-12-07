@@ -14,8 +14,7 @@ struct WhatIsThisView: View {
   @State private var merchant: Teacher.MerchantPick?
   @State private var onlyThis = false
   /// The tests of a not-money rule, editable: ads rarely share a whole title.
-  @State private var titleTest: RuleEditor.Field
-  @State private var bodyTest: RuleEditor.Field
+  @State private var conditions: [Condition]
   /// The rule as picked: made again when a pick changes, not on every redraw (a parse.js call).
   @State private var rule: Rule?
   @State private var preview: RulePreview?
@@ -40,8 +39,7 @@ struct WhatIsThisView: View {
     let lines = body.components(separatedBy: "\n")
     _merchant = State(initialValue: amountLine.map { $0 + 1 < lines.count ? .line($0 + 1) : .title } ?? .title)
     let ignore = teacher.suggest(push, kind: "ignore", id: "", amount: nil, merchant: nil)
-    _titleTest = State(initialValue: RuleEditor.Field(ignore?.when?.title))
-    _bodyTest = State(initialValue: RuleEditor.Field(ignore?.when?.body))
+    _conditions = State(initialValue: Condition.list(ignore?.when))
   }
 
   private var isMoney: Bool { Rule.moneyKinds.contains(kind) }
@@ -57,9 +55,8 @@ struct WhatIsThisView: View {
   private func made() -> Rule? {
     if !isMoney {
       guard !onlyThis else { return nil }
-      let when = Rule.When(title: titleTest.test, body: bodyTest.test)
-      guard when.title != nil || when.body != nil else { return nil }
-      return Rule(id: id, app: push.app, kind: kind, when: when)
+      guard Condition.finds(conditions) else { return nil }
+      return Rule(id: id, app: push.app, kind: kind, when: Condition.when(conditions))
     }
     return teacher.suggest(push, kind: kind, id: id, amount: amount, merchant: merchant)
   }
@@ -117,8 +114,7 @@ struct WhatIsThisView: View {
       .onChange(of: amount) { rule = made() }
       .onChange(of: merchant) { rule = made() }
       .onChange(of: onlyThis) { rule = made() }
-      .onChange(of: titleTest) { rule = made() }
-      .onChange(of: bodyTest) { rule = made() }
+      .onChange(of: conditions) { rule = made() }
       // Off the main thread; a newer rule cancels the wait for the older one's preview.
       .task(id: rule) {
         preview = nil
@@ -163,21 +159,11 @@ struct WhatIsThisView: View {
 
   private var tests: some View {
     Section {
-      testRow("Title", $titleTest)
-      testRow("Body", $bodyTest)
+      ConditionsEditor(conditions: $conditions)
     } header: {
       Text("Notifications whose")
     } footer: {
-      Text("a | b: either word.")
-    }
-  }
-
-  private func testRow(_ name: String, _ field: Binding<RuleEditor.Field>) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Picker(name, selection: field.match) {
-        ForEach(RuleEditor.Match.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-      }
-      if field.wrappedValue.match != .none { TextField("Words", text: field.text) }
+      Text("Every condition must hold; a | b: either word.")
     }
   }
 

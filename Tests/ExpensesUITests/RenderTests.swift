@@ -65,6 +65,22 @@ final class RenderTests: XCTestCase {
     XCTAssertNil(Money.original(Self.pushes[0]))
   }
 
+  func testConditionsBecomeOneWhenAndBack() {
+    let list = [
+      Condition(field: .title, match: .starts, text: "Kaspi"),
+      Condition(field: .title, match: .without, text: "Gold"),
+      Condition(field: .body, match: .contains, text: "Бонус"),
+      Condition(field: .body, match: .contains, text: "Bonus | Кешбэк"),
+      Condition(field: .body, match: .line, text: "  ")
+    ]
+    let when = Condition.when(list)
+    XCTAssertEqual(when?.title, Rule.Test(starts: .init(["Kaspi"]), without: .init(["Gold"])))
+    XCTAssertEqual(when?.body, Rule.Test(contains: .init(["Бонус", "Bonus", "Кешбэк"])), "same test twice: either word; empty dropped")
+    XCTAssertEqual(Condition.list(when).map(\.text), ["Kaspi", "Gold", "Бонус | Bonus | Кешбэк"])
+    XCTAssertFalse(Condition.finds([Condition(field: .body, match: .without, text: "Покупка")]), "without alone finds nothing")
+    XCTAssertNil(Condition.when([]))
+  }
+
   func testWidgetSizesRender() throws {
     let payments = Ledger.payments(Self.pushes)
     struct Case {
@@ -130,6 +146,9 @@ final class RenderTests: XCTestCase {
     let purchase = Rule(id: "own-x", app: "Kaspi.kz", kind: "payment", when: .init(body: .init(line: .init(["Оплата:"]))),
                         amount: .init(after: "Оплата:"), merchant: .init(lineAfter: "Оплата:"))
     try renderWindow(RuleEditor(rule: purchase, isNew: true) { _ in }, name: "rule-editor")
+    let bonus = Rule(id: "own-b", app: "Kaspi.kz", kind: "ignore",
+                     when: .init(title: .init(starts: .init(["Kaspi"]), without: .init(["Gold"])), body: .init(contains: .init(["Бонус"]))))
+    try renderWindow(RuleEditor(rule: bonus, isNew: false) { _ in }, name: "rule-editor-conditions")
     try renderWindow(RuleEditor(rule: Rule(id: "own-y", app: "Kaspi.kz", kind: "dont-save"), isNew: true) { _ in }, name: "rule-editor-dont-save")
     let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "expenses-capture/parse.js")

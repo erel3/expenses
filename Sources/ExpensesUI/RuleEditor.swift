@@ -82,10 +82,13 @@ enum RuleText {
   private static func test(_ field: String, _ test: Rule.Test?) -> String? {
     guard let test else { return nil }
     let quoted = { (words: Rule.Words) in words.all.map { "“\($0)”" }.joined(separator: " or ") }
-    if let words = test.starts { return "\(field) starts with \(quoted(words))" }
-    if let words = test.contains { return "\(field) contains \(quoted(words))" }
-    if let words = test.line { return "\(field) has a line starting with \(quoted(words))" }
-    return nil
+    let parts = [
+      test.starts.map { "\(field) starts with \(quoted($0))" },
+      test.contains.map { "\(field) contains \(quoted($0))" },
+      test.line.map { "\(field) has a line starting with \(quoted($0))" },
+      test.without.map { "\(field) without \(quoted($0))" }
+    ].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: ", ")
   }
 }
 
@@ -95,47 +98,20 @@ struct RuleEditor: View {
   let isNew: Bool
   let save: (Rule) -> Void
   @State private var rule: Rule
-  @State private var titleTest: Field
-  @State private var bodyTest: Field
+  @State private var conditions: [Condition]
   @State private var amountAtStart: Bool
   @State private var amountAfter: String
   @State private var merchantWhere: MerchantWhere
   @State private var merchantWord: String
   @Environment(\.dismiss) private var dismiss
 
-  enum Match: String, CaseIterable { case none = "Any", starts = "Starts with", contains = "Contains", line = "Has a line starting with" }
   enum MerchantWhere: String, CaseIterable { case lineAfter = "The line after", titleAfter = "The title after", title = "The title" }
-
-  struct Field: Equatable {
-    var match: Match = .none
-    var text = ""
-
-    init(_ test: Rule.Test?) {
-      if let words = test?.starts { match = .starts; text = words.all.joined(separator: " | ") }
-      if let words = test?.contains { match = .contains; text = words.all.joined(separator: " | ") }
-      if let words = test?.line { match = .line; text = words.all.joined(separator: " | ") }
-    }
-
-    /// "a | b" is either word.
-    var test: Rule.Test? {
-      let words = text.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-      guard match != .none, !words.isEmpty else { return nil }
-      let all = Rule.Words(words)
-      switch match {
-      case .none: return nil
-      case .starts: return Rule.Test(starts: all)
-      case .contains: return Rule.Test(contains: all)
-      case .line: return Rule.Test(line: all)
-      }
-    }
-  }
 
   init(rule: Rule, isNew: Bool, save: @escaping (Rule) -> Void) {
     self.isNew = isNew
     self.save = save
     _rule = State(initialValue: rule)
-    _titleTest = State(initialValue: Field(rule.when?.title))
-    _bodyTest = State(initialValue: Field(rule.when?.body))
+    _conditions = State(initialValue: Condition.list(rule.when))
     _amountAtStart = State(initialValue: rule.amount?.start == true)
     _amountAfter = State(initialValue: rule.amount?.after ?? "")
     let merchant = rule.merchant
@@ -148,8 +124,7 @@ struct RuleEditor: View {
   /// The rule as the form has it now.
   private var built: Rule {
     var out = rule
-    let when = Rule.When(title: titleTest.test, body: bodyTest.test)
-    out.when = when.title == nil && when.body == nil ? nil : when
+    out.when = Condition.when(conditions)
     if isMoney {
       out.amount = amountAtStart ? Rule.Amount(start: true) : Rule.Amount(after: amountAfter)
       out.local = "brackets"
@@ -173,8 +148,8 @@ struct RuleEditor: View {
     if isMoney, !amountAtStart, amountAfter.trimmingCharacters(in: .whitespaces).isEmpty {
       return "Say where the amount is: after which word, or at the start."
     }
-    if rule.kind == "dont-save", rule.when == nil {
-      return "Don't save needs a title or body test: it would throw away every notification of the app."
+    if rule.kind == "dont-save", !Condition.finds(conditions) {
+      return "Don't save needs a word to find in the title or body: it would throw away every notification of the app."
     }
     return nil
   }
@@ -182,9 +157,12 @@ struct RuleEditor: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section("Notifications of \(NotificationsView.name(rule.app))") {
-          test("Title", $titleTest)
-          test("Body", $bodyTest)
+        Section {
+          ConditionsEditor(conditions: $conditions)
+        } header: {
+          Text("Notifications of \(NotificationsView.name(rule.app)) whose")
+        } footer: {
+          Text("Every condition must hold. No condition: every notification of the app.")
         }
         Section {
           Picker("They are", selection: $rule.kind) {
@@ -233,14 +211,4 @@ struct RuleEditor: View {
     #endif
   }
 
-  private func test(_ name: String, _ field: Binding<Field>) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Picker(name, selection: field.match) {
-        ForEach(Match.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-      }
-      if field.wrappedValue.match != .none {
-        TextField("Words (a | b: either)", text: field.text)
-      }
-    }
-  }
 }
