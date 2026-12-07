@@ -382,28 +382,31 @@ public struct ExpensesView<Settings: View>: View {
   private func subscriptionRow(_ sub: Subscription) -> some View {
     let next = sub.nextDate(calendar: calendar).map { Dates.day($0, now: now, calendar: calendar) } ?? sub.next
     let last = Push.parseTime(sub.last).map { Dates.day($0, now: now, calendar: calendar) } ?? ""
-    return HStack(spacing: 10) {
-      CategoryIcon(category: (sub.category ?? "").isEmpty ? "other" : sub.category!)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(sub.merchant ?? sub.key).lineLimit(1)
-        Text(sub.isStopped ? "last \(last) · expected \(next)" : "next \(next) · \(sub.cadence)")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-      Spacer()
-      VStack(alignment: .trailing, spacing: 2) {
-        Text(Money.tenge(sub.kzt ?? 0)).monospacedDigit()
-        if let previous = sub.previous {
-          Text("was \(Money.tenge(previous))").font(.caption.monospacedDigit()).foregroundStyle(.orange)
-        } else if sub.varies == true {
-          Text("varies").font(.caption).foregroundStyle(.secondary)
+    // One plain button, the whole row: a tap anywhere opens its payments, with the press highlight.
+    return Button { history = sub } label: {
+      HStack(spacing: 10) {
+        CategoryIcon(category: (sub.category ?? "").isEmpty ? "other" : sub.category!)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(sub.merchant ?? sub.key).lineLimit(1)
+          Text(sub.isStopped ? "last \(last) · expected \(next)" : "next \(next) · \(sub.cadence)")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        Spacer()
+        VStack(alignment: .trailing, spacing: 2) {
+          Text(Money.tenge(sub.kzt ?? 0)).monospacedDigit()
+          if let previous = sub.previous {
+            Text("was \(Money.tenge(previous))").font(.caption.monospacedDigit()).foregroundStyle(.orange)
+          } else if sub.varies == true {
+            Text("varies").font(.caption).foregroundStyle(.secondary)
+          }
         }
       }
+      .padding(.vertical, 2)
+      .contentShape(Rectangle())
     }
-    .padding(.vertical, 2)
+    .buttonStyle(.plain)
     .opacity(sub.isStopped ? 0.55 : 1)
-    .contentShape(Rectangle())
-    .onTapGesture { history = sub }
     .contextMenu {
       if feed.apply != nil {
         Button("Not a subscription") { feed.apply?(.subscription(merchant: sub.key, yes: false)) }
