@@ -104,6 +104,9 @@ public struct PaymentsWindow<Footer: View>: View {
         if let add = feed.add {
           Button { adding = true } label: { Label("Add Expense", systemImage: "plus") }
             .keyboardShortcut("n")
+            #if os(macOS)
+            .controlSize(.small)
+            #endif
             .sheet(isPresented: $adding) { AddExpenseView(categories: feed.categories, save: add) }
         }
         footer
@@ -417,7 +420,7 @@ public struct PaymentsWindow<Footer: View>: View {
     return Group {
       if feed.captured.isEmpty {
         ContentUnavailableView("No pushes yet", systemImage: "tray",
-                               description: Text("Every push the shortcut captures shows here."))
+                               description: Text("Every notification Log Payment saves shows here."))
       } else {
         List(feed.captured, id: \.self) { push in
           let use = push.id.flatMap { uses[$0] }

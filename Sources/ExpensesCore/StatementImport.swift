@@ -1,10 +1,12 @@
 import Foundation
 import PDFKit
 
-/// A Kaspi Gold statement (PDF) into the Expenses folder: its text through PDFKit, its rows through
-/// parse.js `parseStatement`, written as `kaspi-<from>_<to>.json`. The same statement again gives
-/// the same file; overlapping ones meet through the rows' ids, and parse.js merges the pushes and
-/// manual entries of the days a statement covers (the statement wins).
+/// A Kaspi Gold statement (PDF) into the container: its text through PDFKit, its rows through
+/// parse.js `parseStatement`, written as `kaspi-<from>_<to>-<install id>.json`. The same statement
+/// again on this install replaces its own file; on another device it is that install's file (one
+/// writer per file), and the two copies meet as overlapping statements do: through the rows' ids,
+/// each day from the latest issued. parse.js merges the pushes and manual entries of the days a
+/// statement covers (the statement wins).
 public enum StatementImport {
   public struct Result: Sendable {
     public let file: URL
@@ -18,14 +20,14 @@ public enum StatementImport {
     return (0..<document.pageCount).map { document.page(at: $0)?.string ?? "" }.joined(separator: "\n")
   }
 
-  /// Writes the statement into `folder` (the Expenses folder). Only the importing device writes it.
-  public static func run(_ pdf: URL, parser: Parser, into folder: URL) throws -> Result {
+  /// Writes the statement into `folder` (the container). Only the importing install writes it.
+  public static func run(_ pdf: URL, parser: Parser, into folder: URL, id: String = ICloud.installID) throws -> Result {
     let lines = try parser.parseStatement(text(of: pdf))
     guard let header = lines.first.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }),
           let from = header["from"] as? String, let to = header["to"] as? String else {
       throw LibraryError("\(pdf.lastPathComponent): no statement period")
     }
-    let file = folder.appending(path: "kaspi-\(from)_\(to).json")
+    let file = folder.appending(path: "kaspi-\(from)_\(to)-\(id).json")
     var coordination: NSError?
     var failure: Error?
     NSFileCoordinator().coordinate(writingItemAt: file, options: .forReplacing, error: &coordination) { url in

@@ -28,7 +28,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private func showWindow() {
     if window == nil {
       let window = Self.paymentsWindow(PaymentsWindow(feed: monitor.feed) { [weak self] in
-        AddExpenseButton()
         SettingsMenu(importStatements: { self?.importStatements() })
       })
       window.setFrameAutosaveName("Payments")
@@ -128,19 +127,5 @@ struct SettingsMenu: View {
       self.error = error.localizedDescription
     }
     openAtLogin = SMAppService.mainApp.status == .enabled
-  }
-}
-
-/// Runs the "Log Expense" shortcut rather than writing a payment itself: that shortcut is
-/// manual-Mac.json's one writer (iCloud keeps one device's version of a file, so two writers can
-/// lose a line). The window updates when the file changes.
-struct AddExpenseButton: View {
-  var body: some View {
-    Button {
-      NSWorkspace.shared.open(URL(string: "shortcuts://run-shortcut?name=Log%20Expense")!)
-    } label: {
-      Label("Add expense", systemImage: "plus")
-    }
-    .controlSize(.small)
   }
 }

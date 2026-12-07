@@ -114,7 +114,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
 
   /// How old `updated` may get before the widget calls its numbers stale. The Mac app re-reads
   /// every 15 minutes and on wake, so twice that plus slack never fires while it runs. The iPhone
-  /// app reads only when opened or when a shortcut runs its Refresh action, so a quiet afternoon
+  /// app reads only when opened or when Log Payment saves a notification, so a quiet afternoon
   /// is normal there: a day.
   #if os(iOS)
   public static let staleAfter: TimeInterval = 24 * 3600

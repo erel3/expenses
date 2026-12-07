@@ -182,7 +182,7 @@ public enum SubscriptionNotifier {
   /// The list the last read found: what turning notifications on schedules at once.
   private static var latest: [Subscription] = []
   private static let presenter = Presenter()
-  /// Updates run one after another: reads overlap (file change, timer, wake, the Refresh action),
+  /// Updates run one after another: reads overlap (file change, timer, wake, Log Payment),
   /// and two at once would both post the same alert or leave an older list's reminders behind.
   private static var queue: Task<Void, Never>?
 

@@ -1,4 +1,3 @@
-import AppIntents
 import ExpensesCore
 import ExpensesUI
 import SwiftUI
@@ -67,19 +66,5 @@ struct RootView: View {
       Text(imported ?? "")
     }
     .refreshable { model.read() }
-  }
-}
-
-/// What the old Log Payment shortcut runs after writing a line. Goes once the owner's automation
-/// calls Log Payment (Expenses) instead.
-struct RefreshExpensesIntent: AppIntent {
-  static let title: LocalizedStringResource = "Refresh Expenses"
-  static let description = IntentDescription("Reads the payments again and updates the Expenses widget.")
-  static let openAppWhenRun = false
-
-  @MainActor
-  func perform() async throws -> some IntentResult {
-    await PhoneModel.shared.refresh()
-    return .result()
   }
 }

@@ -13,9 +13,9 @@ public enum ParserError: Error, CustomStringConvertible {
   }
 }
 
-/// expenses-capture's parse.js run in JavaScriptCore. The phone runs the same file inside the
-/// shortcut and `just reparse` runs it in node, so all three agree on what a payment is: never
-/// port a parser or the duplicate rule to Swift.
+/// expenses-capture's parse.js run in JavaScriptCore, in both apps; `just reparse` runs the same
+/// file in node, so all agree on what a payment is: never port a parser or the duplicate rule to
+/// Swift.
 public final class Parser {
   private let context: JSContext
   private let reparseLines: JSValue
