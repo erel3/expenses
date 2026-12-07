@@ -28,6 +28,19 @@ appstore-mac: (_bundle "appstore")
   productbuild --component "{{app}}" /Applications --sign "{{installer_id}}" dist/Expenses.pkg
   @echo "Built dist/Expenses.pkg: drag it into Transporter"
 
+# Needs the App Store Connect API key in ~/.appstoreconnect/private_keys/AuthKey_<id>.p8, its id
+# and issuer id in ASC_KEY_ID / ASC_ISSUER or ~/.local/share/expenses/asc-key-id / asc-issuer
+# (kept out of the repo).
+# Builds the Mac App Store package and uploads it, no Transporter
+appstore-mac-upload: appstore-mac
+  #!/usr/bin/env bash
+  set -euo pipefail
+  dir="$HOME/.local/share/expenses"
+  key="${ASC_KEY_ID:-$(cat "$dir/asc-key-id" 2>/dev/null || true)}"
+  issuer="${ASC_ISSUER:-$(cat "$dir/asc-issuer" 2>/dev/null || true)}"
+  [ -n "$key" ] && [ -n "$issuer" ] || { echo "no API key id / issuer id: see the comment above this recipe"; exit 1; }
+  xcrun altool --upload-app -f dist/Expenses.pkg -t macos --apiKey "$key" --apiIssuer "$issuer"
+
 _bundle variant:
   #!/usr/bin/env bash
   set -euo pipefail
