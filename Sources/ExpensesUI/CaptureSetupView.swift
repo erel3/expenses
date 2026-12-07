@@ -74,12 +74,12 @@ public struct CaptureSetupView: View {
                 .foregroundStyle(.green)
               Text("Read by the rule: \(RuleText.summary(sample))").font(.caption).foregroundStyle(.secondary)
             } else {
-              Button("Try With a Sample Notification") { trying = true }
+              Button("Show an Example") { trying = true }
             }
           } header: {
-            Text("Try it")
+            Text("How it works")
           } footer: {
-            Text("What a bank notification becomes. Nothing is saved.")
+            Text("A made-up bank notification and the payment Expenses reads from it. Only an example: nothing is saved.")
           }
         }
         Section("Status") {

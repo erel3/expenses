@@ -46,5 +46,10 @@ struct RecentlyDeletedView: View {
       }
     }
     .navigationTitle("Recently Deleted")
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button("Restore All") { feed.apply(feed.deleted.flatMap(ids).map { .undelete(id: $0) }) }
+      }
+    }
   }
 }

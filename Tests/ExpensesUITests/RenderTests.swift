@@ -65,6 +65,23 @@ final class RenderTests: XCTestCase {
     XCTAssertNil(Money.original(Self.pushes[0]))
   }
 
+  @MainActor func testDeletingAnAppsNotificationsNamesThePaymentsThatGo() {
+    let feed = Feed()
+    var direct = Push(time: "2026-12-01T10:00:00+05:00", app: "Kaspi.kz", title: "Kaspi Gold", body: "Покупка")
+    direct.id = "n1"
+    direct.amount = 1000
+    var row = Push(time: "2026-12-02T12:00:00+05:00", app: "Kaspi statement", title: "", body: "row")
+    row.id = "r1"
+    row.amount = 500
+    row.aliases = ["n2"]
+    var ad = Push(time: "2026-12-03T10:00:00+05:00", app: "Kaspi.kz", title: "Акция", body: "ad")
+    ad.id = "n3"
+    feed.pushes = [direct, row, ad]
+    XCTAssertEqual(feed.payments(madeFrom: ["n1", "n2", "n3"]).map(\.id), ["n1", "r1"], "the ad made no payment")
+    feed.apply([.delete(id: "n1"), .delete(id: "n3")])
+    XCTAssertEqual(feed.pushes.map(\.id), ["r1"])
+  }
+
   func testConditionsBecomeOneWhenAndBack() {
     let list = [
       Condition(field: .title, match: .starts, text: "Kaspi"),

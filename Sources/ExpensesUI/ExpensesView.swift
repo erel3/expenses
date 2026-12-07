@@ -77,18 +77,29 @@ public final class Feed {
 
   /// Seen / not seen show at once; the read that follows confirms them.
   public func apply(_ corrections: [Correction]) {
+    var deleting = Set<String>()
     for correction in corrections {
       switch correction {
       case .seen(let id) where uses[id] == .unused: uses[id] = .seen
       case .unseen(let id) where uses[id] == .seen: uses[id] = .unused
-      case .delete(let id):
-        pushes.removeAll { $0.id == id }
-        captured.removeAll { $0.id == id }
-        index = nil
+      case .delete(let id): deleting.insert(id)
       default: break
       }
     }
+    if !deleting.isEmpty {
+      pushes.removeAll { $0.id.map(deleting.contains) ?? false }
+      captured.removeAll { $0.id.map(deleting.contains) ?? false }
+      index = nil
+    }
     applyAll?(corrections)
+  }
+
+  /// The payments that go with these notifications (a payment keeps its notification's id, or
+  /// lists it among its aliases when a statement row took it in).
+  func payments(madeFrom ids: Set<String>) -> [Push] {
+    pushes.filter { push in
+      push.amount != nil && ([push.id].compactMap { $0 } + (push.aliases ?? [])).contains(where: ids.contains)
+    }
   }
 
   /// What a read worked out (or the cache of the last one).

@@ -9,6 +9,7 @@ struct NotificationsView: View {
   let feed: Feed
   let now: Date
   let calendar: Calendar
+  @State private var deletingApp: String?
 
   /// The notifications, not the payments typed in by hand.
   static func notifications(_ feed: Feed) -> [Push] { feed.captured.filter { $0.app != "Manual" } }
@@ -45,10 +46,13 @@ struct NotificationsView: View {
             }
             .padding(.vertical, 2)
           }
+          .contextMenu { if feed.canCorrect { Button("Delete All…", role: .destructive) { deletingApp = app } } }
+          .swipeActions { if feed.canCorrect { Button("Delete All…", role: .destructive) { deletingApp = app } } }
         }
       }
     }
     .navigationTitle("Notifications")
+    .deleteApp($deletingApp, pushes: deletingApp.map { byApp[$0] ?? [] } ?? [], feed: feed)
   }
 
   /// A notification passed in without its app (the raw Shortcut Input, not the Dictionary).
@@ -86,6 +90,8 @@ struct AppNotifications: View {
   let calendar: Calendar
   @State private var teaching: Push?
   @State private var deleting: Push?
+  @State private var deletingApp: String?
+  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     let uses = feed.uses
@@ -126,8 +132,16 @@ struct AppNotifications: View {
         }
       }
       Section("All") { ForEach(pushes, id: \.self) { row($0, uses) } }
+      if feed.canCorrect {
+        Section {
+          Button("Delete All \(NotificationsView.name(app)) Notifications…", role: .destructive) { deletingApp = app }
+        } footer: {
+          Text("For an app you no longer use, or one captured by mistake. Its rules stay.")
+        }
+      }
     }
     .navigationTitle(NotificationsView.name(app))
+    .deleteApp($deletingApp, pushes: pushes, feed: feed) { dismiss() }
     .sheet(isPresented: Binding(get: { teaching != nil }, set: { if !$0 { teaching = nil } })) {
       if let push = teaching, let teacher = feed.teacher { WhatIsThisView(push: push, feed: feed, teacher: teacher) }
     }
@@ -171,5 +185,30 @@ struct AppNotifications: View {
       }
     }
     .deleteConfirmation($deleting, feed: feed)
+  }
+}
+
+extension View {
+  /// "Delete All…" for one app's notifications, confirmed, with what it takes from the totals.
+  /// Every one is a delete correction: Recently Deleted restores them for 7 days.
+  func deleteApp(_ app: Binding<String?>, pushes: [Push], feed: Feed, done: @escaping () -> Void = {}) -> some View {
+    let ids = Set(pushes.compactMap(\.id))
+    let payments = app.wrappedValue == nil ? [] : feed.payments(madeFrom: ids)
+    let spent = payments.reduce(0) { $0 + ($1.kzt ?? 0) }
+    return confirmationDialog(
+      "Delete all \(app.wrappedValue.map(NotificationsView.name) ?? "") notifications?",
+      isPresented: Binding(get: { app.wrappedValue != nil }, set: { if !$0 { app.wrappedValue = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button("Delete \(ids.count) Notifications", role: .destructive) {
+        feed.apply(ids.sorted().map { .delete(id: $0) })
+        app.wrappedValue = nil
+        done()
+      }
+    } message: {
+      Text(payments.isEmpty
+        ? "None of them made a payment. Recently Deleted restores them for 7 days."
+        : "\(payments.count) payments made from them (\(Money.tenge(spent))) go too. Recently Deleted restores them for 7 days.")
+    }
   }
 }
