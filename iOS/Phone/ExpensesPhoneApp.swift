@@ -21,56 +21,42 @@ struct ExpensesPhoneApp: App {
 
 struct RootView: View {
   let model: PhoneModel
-  @State private var picking = false
   @State private var importing = false
   @State private var imported: String?
+  @State private var settingUp = false
   @State private var notifies = SubscriptionNotifier.enabled
   @AppStorage(RawPushes.key) private var showRaw = false
-  @Environment(\.openURL) private var openURL
+  /// The setup opens by itself once per launch while no notification was saved yet.
+  @State private var offeredSetup = false
 
   var body: some View {
     NavigationStack {
-      Group {
-        if model.needsFolder {
-          ContentUnavailableView {
-            Label("Choose the Shortcuts folder", systemImage: "folder")
-          } description: {
-            Text("Payments live in iCloud Drive → Shortcuts. Pick that folder once; Expenses only reads it.")
-          } actions: {
-            Button("Choose folder") { picking = true }.buttonStyle(.borderedProminent)
-          }
-        } else {
-          PaymentsWindow(feed: model.feed) {
-            Button {
-              openURL(URL(string: "shortcuts://run-shortcut?name=Log%20Expense")!)
-            } label: {
-              Label("Add expense", systemImage: "plus")
-            }
-            Menu {
-              Button("Import Kaspi statements…") { importing = true }
-              Toggle("Notify about subscriptions", isOn: Binding(get: { notifies }, set: {
-                SubscriptionNotifier.enabled = $0
-                notifies = $0
-              }))
-              Toggle("Show raw pushes", isOn: $showRaw)
-              Button("Choose another folder") { picking = true }
-            } label: {
-              Image(systemName: "ellipsis.circle")
-            }
-          }
+      PaymentsWindow(feed: model.feed) {
+        Menu {
+          Button("Set up automatic capture…") { settingUp = true }
+          Button("Import Kaspi statements…") { importing = true }
+          Toggle("Notify about subscriptions", isOn: Binding(get: { notifies }, set: {
+            SubscriptionNotifier.enabled = $0
+            notifies = $0
+          }))
+          Toggle("Show raw pushes", isOn: $showRaw)
+        } label: {
+          Image(systemName: "ellipsis.circle")
         }
       }
       .navigationTitle("Expenses")
       .navigationBarTitleDisplayMode(.inline)
     }
-    .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-      if case .success(let folder) = result { model.choose(folder) }
+    .sheet(isPresented: $settingUp) { CaptureSetupView(captured: model.feed.captured) }
+    .onChange(of: model.needsSetup) { _, needed in
+      if needed, !offeredSetup {
+        offeredSetup = true
+        settingUp = true
+      }
     }
-    // A second importer on its own view: two on one view would share one presentation.
-    .background(EmptyView().fileImporter(isPresented: $importing, allowedContentTypes: [.pdf],
-                                         allowsMultipleSelection: true) { result in
+    .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
       if case .success(let pdfs) = result, !pdfs.isEmpty { imported = model.importStatements(pdfs) }
-    })
+    }
     // "Open in Expenses" from the share sheet (a statement PDF saved from Kaspi).
     .onOpenURL { url in
       if url.isFileURL, url.pathExtension.lowercased() == "pdf" { imported = model.importStatements([url]) }
@@ -84,9 +70,8 @@ struct RootView: View {
   }
 }
 
-/// What the shortcuts run after writing a line, so the widget shows a payment seconds later
-/// without the app being opened. Runs in the background; also how subscription reminders stay
-/// current when the app is never opened (every bank push runs it).
+/// What the old Log Payment shortcut runs after writing a line. Goes once the owner's automation
+/// calls Log Payment (Expenses) instead.
 struct RefreshExpensesIntent: AppIntent {
   static let title: LocalizedStringResource = "Refresh Expenses"
   static let description = IntentDescription("Reads the payments again and updates the Expenses widget.")
@@ -94,8 +79,7 @@ struct RefreshExpensesIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    PhoneModel.shared.read()
-    await PhoneModel.shared.notifying?.value
+    await PhoneModel.shared.refresh()
     return .result()
   }
 }

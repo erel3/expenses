@@ -1,18 +1,23 @@
 import Foundation
 
-/// Where the payments are: iCloud Drive → Shortcuts → Expenses. `<device>-<year>.json` hold what
-/// that device captured (Log Payment, Log Expense), `archive-*.json` the lines of the old layout,
-/// `edits-<device>.json` the corrections that device's app made. Every file has one writer; this
-/// app writes only its own edits file.
+/// Where the payments are: the app's own iCloud container, `Documents/`. `<device>-<year>-<id>.json`
+/// hold what that install captured (Log Payment) or typed (Add Expense), `edits-<device>-<id>.json`
+/// its corrections, `kaspi-<from>_<to>.json` the statements it imported; the files `--migrate`
+/// copied from the old Shortcuts folder keep their old names. Every file has one writer, which
+/// only appends; `<id>` keeps two iPhones, or a reinstall, from ever writing the same file.
 public enum ICloud {
-  /// iCloud Drive → Shortcuts (the folder the iPhone app asks for; picking Expenses works too).
-  public static var shortcuts: URL {
-    URL(filePath: NSHomeDirectory()).appending(path: "Library/Mobile Documents/iCloud~is~workflow~my~workflows/Documents")
+  public static let containerID = "iCloud.com.akim.expenses"
+
+  /// The container's Documents folder; nil while iCloud Drive is off for the app. The first call
+  /// may wait while iCloud sets the container up: make it off the main thread.
+  public static var documents: URL? {
+    FileManager.default.url(forUbiquityContainerIdentifier: containerID)?.appending(path: "Documents")
   }
 
-  /// The Expenses folder inside a picked folder: the picked one itself when it is Expenses.
-  public static func expenses(in picked: URL = shortcuts) -> URL {
-    picked.lastPathComponent == "Expenses" ? picked : picked.appending(path: "Expenses")
+  /// iCloud Drive → Shortcuts → Expenses, where the old Log Payment shortcut wrote: read only by
+  /// `Expenses --migrate`.
+  public static var legacyFolder: URL {
+    URL(filePath: NSHomeDirectory()).appending(path: "Library/Mobile Documents/iCloud~is~workflow~my~workflows/Documents/Expenses")
   }
 
   #if os(iOS)
@@ -21,9 +26,22 @@ public enum ICloud {
   public static let device = "Mac"
   #endif
 
-  /// This device's corrections file: the one file of the folder this app writes.
-  public static func editsFile(in picked: URL = shortcuts) -> URL {
-    expenses(in: picked).appending(path: "edits-\(device).json")
+  /// This install's id: 6 hex characters made once and kept in UserDefaults.
+  public static var installID: String {
+    if let id = UserDefaults.standard.string(forKey: "installID") { return id }
+    let id = String(UUID().uuidString.prefix(6)).lowercased()
+    UserDefaults.standard.set(id, forKey: "installID")
+    return id
+  }
+
+  /// What this install captures and types this year.
+  public static func dataFile(in folder: URL, now: Date = .now, calendar: Calendar = .current, id: String = installID) -> URL {
+    folder.appending(path: "\(device)-\(calendar.component(.year, from: now))-\(id).json")
+  }
+
+  /// This install's corrections.
+  public static func editsFile(in folder: URL, id: String = installID) -> URL {
+    folder.appending(path: "edits-\(device)-\(id).json")
   }
 
   public struct Files: Equatable {
@@ -31,26 +49,45 @@ public enum ICloud {
     public var edits: [URL]
   }
 
-  /// What to read: captured lines (the Expenses folder's data files, plus payments.json and
-  /// manual-*.json left in Shortcuts by the old layout until they are archived) and corrections.
-  /// A file iCloud evicted shows as ".<name>.icloud" and counts under its real name, so it can be
-  /// asked for.
-  public static func files(in picked: URL = shortcuts) -> Files {
-    let folder = expenses(in: picked)
-    let root = folder.deletingLastPathComponent()
-    let legacy = names(in: root).filter { $0 == "payments.json" || ($0.hasPrefix("manual-") && $0.hasSuffix(".json")) }
-    let current = names(in: folder).filter { $0.hasSuffix(".json") && $0 != "upload.json" }
+  /// What to read: every data file (captures, typed entries, statements, the migrated copies) and
+  /// every edits file. A file iCloud evicted shows as ".<name>.icloud" and counts under its real
+  /// name, so it can be asked for.
+  public static func files(in folder: URL) -> Files {
+    let names = names(in: folder).filter { $0.hasSuffix(".json") && $0 != "upload.json" }
     return Files(
-      data: legacy.map { root.appending(path: $0) }
-        + current.filter { !$0.hasPrefix("edits-") }.map { folder.appending(path: $0) },
-      edits: current.filter { $0.hasPrefix("edits-") }.map { folder.appending(path: $0) }
+      data: names.filter { !$0.hasPrefix("edits-") }.map { folder.appending(path: $0) },
+      edits: names.filter { $0.hasPrefix("edits-") }.map { folder.appending(path: $0) }
     )
+  }
+
+  /// One line at the end of `file` (made with its folder when missing), in a coordinated write:
+  /// iCloud may be replacing the file at that moment. The only way this app writes data.
+  public static func append(_ line: String, to file: URL) throws {
+    var failure: Error?
+    var coordination: NSError?
+    let data = Data((line + "\n").utf8)
+    NSFileCoordinator().coordinate(writingItemAt: file, options: .forMerging, error: &coordination) { url in
+      do {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: url.path) {
+          try data.write(to: url, options: .atomic)
+          return
+        }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: data)
+      } catch {
+        failure = error
+      }
+    }
+    if let error = coordination ?? failure { throw error }
   }
 
   /// The folder's names, listed inside a coordinated read of the folder: iCloud brings the listing
   /// up to date first. A plain listing on the iPhone missed files another device had just added
   /// (the 7 statements imported on the Mac, 2026-11-25), so the app showed none of them.
-  private static func names(in folder: URL) -> [String] {
+  static func names(in folder: URL) -> [String] {
     var names: [String] = []
     var coordination: NSError?
     NSFileCoordinator().coordinate(readingItemAt: folder, options: [.immediatelyAvailableMetadataOnly], error: &coordination) { url in

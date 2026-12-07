@@ -1,0 +1,60 @@
+import AppIntents
+import ExpensesCore
+import Foundation
+
+/// What the notification automation runs: Notification trigger (the bank apps, Run Immediately) →
+/// Dictionary {app, title, subtitle, body} from the trigger's input → this. The notification is
+/// saved as it came, in this install's data file, then the app reads again so the widget and the
+/// subscription reminders follow. Works while the phone is locked (checked 2026-12-07).
+struct LogPaymentIntent: AppIntent {
+  static let title: LocalizedStringResource = "Log Payment"
+  static let description = IntentDescription(
+    "Saves a bank notification in Expenses. Give it a Dictionary with the notification's app, title, subtitle and body.")
+  static let openAppWhenRun = false
+
+  /// The Dictionary arrives as its JSON text. The notification itself, turned into text, loses the
+  /// app's name: it is still saved, whole, as the body.
+  @Parameter(title: "Notification", inputConnectionBehavior: .connectToPreviousIntentResult)
+  var notification: String
+
+  static var parameterSummary: some ParameterSummary {
+    Summary("Log \(\.$notification)")
+  }
+
+  func perform() async throws -> some IntentResult {
+    guard let folder = ICloud.documents else { throw LibraryError("Turn on iCloud Drive for Expenses") }
+    try ICloud.append(Capture.notificationLine(notification), to: ICloud.dataFile(in: folder))
+    await PhoneModel.shared.refresh()
+    return .result()
+  }
+}
+
+/// A payment typed by voice or from a shortcut (Siri: "Log expense in Expenses").
+struct LogExpenseIntent: AppIntent {
+  static let title: LocalizedStringResource = "Log Expense"
+  static let description = IntentDescription("Adds a payment the banks sent no notification for.")
+  static let openAppWhenRun = false
+
+  @Parameter(title: "Amount", description: "In tenge")
+  var amount: Double
+
+  @Parameter(title: "What")
+  var what: String
+
+  @Parameter(title: "Category")
+  var category: String?
+
+  static var parameterSummary: some ParameterSummary {
+    Summary("Log \(\.$amount) ₸ for \(\.$what)") {
+      \.$category
+    }
+  }
+
+  func perform() async throws -> some IntentResult {
+    guard let folder = ICloud.documents else { throw LibraryError("Turn on iCloud Drive for Expenses") }
+    let entry = ManualEntry(what: what, category: category?.lowercased(), amount: amount)
+    try ICloud.append(entry.line, to: ICloud.dataFile(in: folder))
+    await PhoneModel.shared.refresh()
+    return .result()
+  }
+}

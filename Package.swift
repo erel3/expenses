@@ -5,7 +5,7 @@ let swift6: [SwiftSetting] = [.swiftLanguageMode(.v6)]
 
 let package = Package(
   name: "Expenses",
-  platforms: [.macOS(.v15), .iOS(.v18)],
+  platforms: [.macOS(.v15), .iOS("27.0")],
   products: [
     .library(name: "ExpensesCore", targets: ["ExpensesCore"]),
     .library(name: "ExpensesUI", targets: ["ExpensesUI"]),

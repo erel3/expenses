@@ -4,31 +4,46 @@ import ExpensesUI
 import Foundation
 import WidgetKit
 
-/// Reads payments.json and every manual-<device>.json whenever one changes, keeps the window's
-/// feed, and hands the widget this month's and last month's payments through the App Group
-/// container.
+/// Reads every file in the app's iCloud container whenever one changes, keeps the window's feed,
+/// and hands the widget this month's and last month's payments through the App Group container.
 ///
-/// Read-only: no file is ever written or coordinated for writing. iCloud replaces files on every
-/// sync, so a vnode watcher would lose them; an NSFilePresenter on the folder follows its items
-/// instead, and a 15-minute timer plus a re-read on wake cover a missed notice.
+/// Writes only this install's own files (corrections, typed payments, imported statements).
+/// iCloud replaces files on every sync, so a vnode watcher would lose them; an NSFilePresenter on
+/// the folder follows its items instead, and a 15-minute timer plus a re-read on wake cover a
+/// missed notice.
 @MainActor
 final class Monitor {
   let feed = Feed()
-  private let folder: URL
+  /// The container's Documents folder, once iCloud has handed it over; nil while iCloud is off.
+  private var folder: URL?
   private let parser: Result<Parser, Error>
   private var presenter: Presenter?
   private var timer: Timer?
   private var lastLoaded: Loaded?
   private var lastSnapshot: Snapshot?
 
-  /// `folder`: iCloud Drive → Shortcuts; the data is in its Expenses folder (and, until archived,
-  /// the old layout's files in Shortcuts itself), so the presenter watches all of it.
-  init(folder: URL = ICloud.shortcuts) {
-    self.folder = folder
+  init() {
     parser = Result { try Parser() }
   }
 
+  /// The container is asked for off the main thread: the first time, iCloud may take a while.
   func start() {
+    feed.apply = { [weak self] correction in self?.apply(correction) }
+    feed.add = { [weak self] entry in self?.add(entry) }
+    // A newly installed widget has no timeline until its app asks for one.
+    WidgetCenter.shared.reloadAllTimelines()
+    Task {
+      let folder = await Task.detached { ICloud.documents }.value
+      guard let folder else {
+        feed.problem = "Turn on iCloud Drive for Expenses (System Settings → Apple Account → iCloud)"
+        return
+      }
+      watch(folder)
+    }
+  }
+
+  private func watch(_ folder: URL) {
+    self.folder = folder
     let presenter = Presenter(url: folder) { [weak self] in
       Task { @MainActor in self?.read() }
     }
@@ -41,17 +56,24 @@ final class Monitor {
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
       Task { @MainActor in self?.read() }
     }
-    feed.apply = { [weak self] correction in self?.apply(correction) }
-    // A newly installed widget has no timeline until its app asks for one.
-    WidgetCenter.shared.reloadAllTimelines()
     read()
   }
 
-  /// A correction from the window: appended to edits-Mac.json (this app's one file), then read
-  /// again so the window, the widget and the iPhone (through iCloud) all see it.
+  /// A correction from the window: appended to this install's edits file, then read again so the
+  /// window, the widget and the iPhone (through iCloud) all see it.
   func apply(_ correction: Correction) {
+    write { try correction.append(to: ICloud.editsFile(in: $0)) }
+  }
+
+  /// A payment typed in the window: appended to this install's data file.
+  func add(_ entry: ManualEntry) {
+    write { try ICloud.append(entry.line, to: ICloud.dataFile(in: $0)) }
+  }
+
+  private func write(_ body: (URL) throws -> Void) {
+    guard let folder else { return }
     do {
-      try correction.append(to: ICloud.editsFile(in: folder))
+      try body(folder)
       read()
     } catch {
       feed.problem = "Cannot save the change: \(error.localizedDescription)"
@@ -61,9 +83,10 @@ final class Monitor {
   /// Kaspi Gold statements (PDF) into the Expenses folder, then read again. One line per file.
   func importStatements(_ pdfs: [URL]) -> [String] {
     guard case .success(let parser) = parser else { return ["parse.js is missing"] }
+    guard let folder else { return ["iCloud Drive is off for Expenses"] }
     let reports = pdfs.map { pdf in
       do {
-        let result = try StatementImport.run(pdf, parser: parser, into: ICloud.expenses(in: folder))
+        let result = try StatementImport.run(pdf, parser: parser, into: folder)
         return "\(pdf.lastPathComponent): \(result.rows) rows, \(result.from) to \(result.to)"
       } catch {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
@@ -74,6 +97,7 @@ final class Monitor {
   }
 
   func read() {
+    guard let folder else { return }
     let parser: Parser
     switch self.parser {
     case .success(let value): parser = value
@@ -83,7 +107,7 @@ final class Monitor {
     }
     let files = ICloud.files(in: folder)
     guard !files.data.isEmpty else {
-      feed.problem = "No payments in iCloud Drive → Shortcuts → Expenses yet"
+      feed.problem = "No payments yet: add one, or set up automatic capture on the iPhone"
       return
     }
     // One reparseLines over all files together, as reparse.mjs does: the duplicate rule, the
@@ -140,8 +164,8 @@ final class Monitor {
   }
 }
 
-/// Tells the monitor when iCloud changed, replaced or delivered a file in the Shortcuts folder:
-/// payments.json, a manual file, or one that just appeared.
+/// Tells the monitor when iCloud changed, replaced or delivered a file in the container, or one
+/// just appeared.
 private final class Presenter: NSObject, NSFilePresenter, @unchecked Sendable {
   let presentedItemURL: URL?
   let presentedItemOperationQueue = OperationQueue()

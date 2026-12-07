@@ -1,6 +1,6 @@
 import Foundation
 
-/// A change made in an app, appended to that device's edits-<device>.json and applied by parse.js
+/// A change made in an app, appended to that install's edits-<device>-<id>.json and applied by parse.js
 /// on every read. Nothing captured is ever rewritten or deleted: hiding is the undoable "delete".
 public enum Correction: Equatable, Sendable {
   /// This payment only, or every payment of its merchant (parse.js: a payment's own wins).
@@ -39,24 +39,6 @@ public enum Correction: Equatable, Sendable {
   /// Appends to this device's edits file through a coordinated write (iCloud sees one change).
   /// Only this app writes the file, so appending is safe.
   public func append(to file: URL, at date: Date = .now) throws {
-    var failure: Error?
-    var coordination: NSError?
-    let line = Data((self.line(at: date) + "\n").utf8)
-    NSFileCoordinator().coordinate(writingItemAt: file, options: .forMerging, error: &coordination) { url in
-      do {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if !FileManager.default.fileExists(atPath: url.path) {
-          try line.write(to: url, options: .atomic)
-          return
-        }
-        let handle = try FileHandle(forWritingTo: url)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: line)
-      } catch {
-        failure = error
-      }
-    }
-    if let error = coordination ?? failure { throw error }
+    try ICloud.append(line(at: date), to: file)
   }
 }

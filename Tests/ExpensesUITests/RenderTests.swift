@@ -136,7 +136,11 @@ final class RenderTests: XCTestCase {
     }
     try renderWindow(SubscriptionHistory(sub: subscribed.subscriptions[0], payments: Ledger.history(charges, of: "MUSIC PLUS"),
                                          now: Self.now, calendar: Self.calendar), name: "subscription-history")
-    let empty = Feed(problem: "No payments.json in iCloud Drive → Shortcuts yet")
+    try renderWindow(AddExpenseView(categories: ["food", "transport"]) { _ in }, name: "add-expense")
+    let saved = Self.payment("2026-11-25T09:30:00+05:00", "WOLT.COM", "food", 3200)
+    try renderWindow(CaptureSetupView(captured: [saved], now: Self.now), name: "capture-setup")
+    try renderWindow(CaptureSetupView(captured: [], now: Self.now), name: "capture-setup-waiting")
+    let empty = Feed(problem: "No payments yet: add one, or set up automatic capture")
     try renderWindow(PaymentsWindow(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }
 

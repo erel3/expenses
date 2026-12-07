@@ -17,6 +17,8 @@ public final class Feed {
   public var captured: [Push] = []
   /// Saves a correction (the app appends it to its edits file and reads again); nil: read only.
   @ObservationIgnored public var apply: ((Correction) -> Void)?
+  /// Saves a payment typed in (appended to the app's data file); nil: no Add button.
+  @ObservationIgnored public var add: ((ManualEntry) -> Void)?
 
   public init(pushes: [Push] = [], problem: String? = nil, updated: Date? = nil,
               categories: [String] = ["food", "transport", "subscriptions", "other"]) {
@@ -35,6 +37,7 @@ public struct PaymentsWindow<Footer: View>: View {
   let footer: Footer
   @State private var month: Month
   @State private var category: String?
+  @State private var adding = false
   @State private var tab: Tab
   @State private var showHidden = false
   /// The Raw pushes tab, off unless turned on in the menu (gear on the Mac, ⋯ on the iPhone).
@@ -98,6 +101,11 @@ public struct PaymentsWindow<Footer: View>: View {
       HStack {
         status
         Spacer()
+        if let add = feed.add {
+          Button { adding = true } label: { Label("Add Expense", systemImage: "plus") }
+            .keyboardShortcut("n")
+            .sheet(isPresented: $adding) { AddExpenseView(categories: feed.categories, save: add) }
+        }
         footer
       }
       .padding(.horizontal, 14)

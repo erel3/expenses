@@ -5,7 +5,7 @@
 name: Expenses
 options:
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "27.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -46,6 +46,10 @@ targets:
       path: Phone/Phone.entitlements
       properties:
         com.apple.security.application-groups: [group.com.akim.expenses]
+        # The app's own iCloud Documents container: where every file lives.
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.akim.expenses]
+        com.apple.developer.icloud-services: [CloudDocuments]
+        com.apple.developer.ubiquity-container-identifiers: [iCloud.com.akim.expenses]
     settings:
       base:
         # The Mac app's id too: a shortcut action names one app on both devices.

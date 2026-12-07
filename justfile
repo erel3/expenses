@@ -37,6 +37,11 @@ app:
     plutil -replace CFBundleShortVersionString -string "$version" "$plist"
     plutil -replace CFBundleVersion -string "$build" "$plist"
   done
+  # The Developer ID profile that allows the app's iCloud container (Apple Developer → Profiles,
+  # "Expenses Developer ID"); without it macOS refuses to launch the signed app.
+  profile="$HOME/.local/share/expenses/profiles/Expenses_Developer_ID.provisionprofile"
+  [ -f "$profile" ] || { echo "missing $profile"; exit 1; }
+  cp "$profile" "{{app}}/Contents/embedded.provisionprofile"
   # Inside out: the extension first, then the app that seals it.
   ts="--timestamp=none"; [ "${RELEASE:-0}" = 1 ] && ts="--timestamp"
   codesign --force "$ts" -o runtime --entitlements Widget/Widget.entitlements --sign "{{sign_id}}" "{{appex}}"

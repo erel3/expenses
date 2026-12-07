@@ -100,23 +100,68 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(Snapshot(pushes: pushes, now: now).updated, now)
   }
 
-  func testFilesAreTheExpensesFolderPlusTheOldLayoutUntilArchived() throws {
-    let root = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
-    let folder = root.appending(path: "Expenses")
+  func testFilesAreEveryDataAndEditsFileInTheContainer() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    for name in ["payments.json", "manual-iPhone.json", "Log Payment.shortcut"] {
-      try Data().write(to: root.appending(path: name))
-    }
-    for name in ["iPhone-2026.json", ".Mac-2026.json.icloud", "archive-2026.json", "edits-Mac.json", "upload.json"] {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    for name in ["iPhone-2026.json", ".Mac-2026.json.icloud", "iPhone-2026-7f3a9c.json", "kaspi-2026-11-03_2026-12-02.json",
+                 "edits-Mac.json", "edits-iPhone-7f3a9c.json", "upload.json", "notes.txt"] {
       try Data().write(to: folder.appending(path: name))
     }
-    let files = ICloud.files(in: root)
+    let files = ICloud.files(in: folder)
     XCTAssertEqual(files.data.map(\.lastPathComponent),
-                   ["manual-iPhone.json", "payments.json", "Mac-2026.json", "archive-2026.json", "iPhone-2026.json"])
-    XCTAssertEqual(files.edits.map(\.lastPathComponent), ["edits-Mac.json"])
-    XCTAssertEqual(ICloud.files(in: folder), files, "picking Expenses itself works the same")
-    XCTAssertEqual(ICloud.editsFile(in: root).lastPathComponent, "edits-Mac.json")
+                   ["Mac-2026.json", "iPhone-2026-7f3a9c.json", "iPhone-2026.json", "kaspi-2026-11-03_2026-12-02.json"])
+    XCTAssertEqual(files.edits.map(\.lastPathComponent), ["edits-Mac.json", "edits-iPhone-7f3a9c.json"])
+  }
+
+  func testEachInstallWritesItsOwnFiles() {
+    let folder = URL(filePath: "/tmp/Documents")
+    let now = Fixtures.date("2026-12-07T12:00:00+05:00")
+    XCTAssertEqual(ICloud.dataFile(in: folder, now: now, id: "7f3a9c").lastPathComponent, "Mac-2026-7f3a9c.json")
+    XCTAssertEqual(ICloud.editsFile(in: folder, id: "7f3a9c").lastPathComponent, "edits-Mac-7f3a9c.json")
+    XCTAssertEqual(ICloud.installID, ICloud.installID, "made once, then kept")
+    XCTAssertEqual(ICloud.installID.count, 6)
+  }
+
+  func testMigrationCopiesTheOldFolderUnchangedAndAgain() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
+    let old = root.appending(path: "Shortcuts/Expenses")
+    let new = root.appending(path: "Documents")
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try Data("{\"a\":1}\n".utf8).write(to: old.appending(path: "iPhone-2026.json"))
+    try Data("{\"edit\":\"hide\"}\n".utf8).write(to: old.appending(path: "edits-Mac.json"))
+    try Data("{}\n".utf8).write(to: old.appending(path: "upload.json"))
+    XCTAssertEqual(try Migration.copy(from: old, to: new), ["iPhone-2026.json", "edits-Mac.json"])
+    XCTAssertEqual(try String(contentsOf: new.appending(path: "iPhone-2026.json"), encoding: .utf8), "{\"a\":1}\n")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: new.appending(path: "upload.json").path))
+    // The shortcut kept writing until the automation moved: a second run brings the new lines.
+    try Data("{\"a\":1}\n{\"a\":2}\n".utf8).write(to: old.appending(path: "iPhone-2026.json"))
+    _ = try Migration.copy(from: old, to: new)
+    XCTAssertEqual(try String(contentsOf: new.appending(path: "iPhone-2026.json"), encoding: .utf8), "{\"a\":1}\n{\"a\":2}\n")
+  }
+
+  func testCapturedLinesReadAsThePushesTheyWere() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let at = Fixtures.date("2026-12-07T12:53:26+05:00")
+    // What the automation's Dictionary arrives as.
+    let given = #"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 2 500 ₸\nSMALL\nДоступно: 1 ₸"}"#
+    let line = Capture.notificationLine(given, at: at)
+    let kaspi = try XCTUnwrap(try parser.reparse(line).first)
+    XCTAssertEqual(kaspi.app, "Kaspi.kz")
+    XCTAssertEqual(kaspi.kzt, 2500)
+    XCTAssertEqual(kaspi.merchant, "SMALL")
+    XCTAssertEqual(kaspi.date, at)
+    // Anything else is kept whole, never lost.
+    let plain = try JSONSerialization.jsonObject(with: Data(Capture.notificationLine("Title\nBody", at: at).utf8)) as? [String: String]
+    XCTAssertEqual(plain?["body"], "Title\nBody")
+    XCTAssertEqual(plain?["app"], "")
+    // A typed payment: parse.js Manual, the picked category kept, "other" none.
+    let typed = try parser.reparse(ManualEntry(what: "Coffee", category: "food", amount: 1500.5, date: at).line
+      + "\n" + ManualEntry(what: "Taxi", category: "other", amount: 900, date: at.addingTimeInterval(60)).line)
+    XCTAssertEqual(typed.map(\.merchant), ["Coffee", "Taxi"])
+    XCTAssertEqual(typed.map(\.kzt), [1500.5, 900])
+    XCTAssertEqual(typed.map { $0.category ?? "" }, ["food", ""])
   }
 
   func testCorrectionsApplyThroughJavaScriptCore() throws {
