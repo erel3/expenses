@@ -35,6 +35,8 @@ public final class Feed {
   public var banks: [Bank] = []
   /// What the statement merge did on the last read.
   public var report: [MergeNote] = []
+  /// Deleted, restorable until the purge (Settings → Recently Deleted).
+  public var deleted: [Push] = []
   /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
   @ObservationIgnored public var changeRule: ((RuleChange) -> Void)?
   /// Makes and previews rules from a notification over the last read; nil: no "What is this?".
@@ -77,6 +79,10 @@ public final class Feed {
       switch correction {
       case .seen(let id) where uses[id] == .unused: uses[id] = .seen
       case .unseen(let id) where uses[id] == .seen: uses[id] = .unused
+      case .delete(let id):
+        pushes.removeAll { $0.id == id }
+        captured.removeAll { $0.id == id }
+        index = nil
       default: break
       }
     }
@@ -91,6 +97,7 @@ public final class Feed {
     rules = reading.rules
     banks = reading.banks
     report = reading.report
+    deleted = reading.deleted
     categories = reading.categories
     uses = reading.uses
   }
@@ -116,6 +123,7 @@ public struct ExpensesView<Settings: View>: View {
   @State private var newCategory = ""
   /// The payment whose tenge is being corrected.
   @State private var fixing: Push?
+  @State private var deleting: Push?
   @State private var amountText = ""
 
   struct Naming {
@@ -169,6 +177,17 @@ public struct ExpensesView<Settings: View>: View {
             BanksSection(feed: feed)
             settings
             StatementSupportSection()
+            if !feed.deleted.isEmpty {
+              Section {
+                NavigationLink {
+                  RecentlyDeletedView(feed: feed, now: now, calendar: calendar)
+                } label: {
+                  LabeledContent("Recently Deleted", value: "\(feed.deleted.count)")
+                }
+              } footer: {
+                Text("A deleted payment can be restored for 7 days; then it is erased from the files.")
+              }
+            }
             if !feed.report.isEmpty {
               Section {
                 NavigationLink {
@@ -269,6 +288,7 @@ public struct ExpensesView<Settings: View>: View {
     } message: {
       Text(naming.map { $0.everyPayment ? "For every \(merchantName($0.push)) payment" : "For this payment only" } ?? "")
     }
+    .deleteConfirmation($deleting, feed: feed)
     .alert("Fix amount", isPresented: Binding(get: { fixing != nil }, set: { if !$0 { fixing = nil } })) {
       TextField("Tenge", text: $amountText)
       Button("Cancel", role: .cancel) { fixing = nil }
@@ -373,8 +393,9 @@ public struct ExpensesView<Settings: View>: View {
       if push.isHidden {
         Button("Unhide") { if let id = push.id { feed.apply(.unhide(id: id)) } }
       } else {
-        Button("Hide", role: .destructive) { if let id = push.id { feed.apply(.hide(id: id)) } }
+        Button("Hide") { if let id = push.id { feed.apply(.hide(id: id)) } }
       }
+      Button("Delete…", role: .destructive) { deleting = push }
     }
   }
 

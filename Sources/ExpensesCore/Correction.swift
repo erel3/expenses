@@ -13,6 +13,9 @@ public enum Correction: Equatable, Sendable {
   /// A notification no rule reads, looked at: nothing to do. Never touches money.
   case seen(id: String)
   case unseen(id: String)
+  /// Gone from every list and total on every device; purged from its file after the undo time.
+  case delete(id: String)
+  case undelete(id: String)
   /// Transfers whose details hold `value` ("*0000", a card's end) go to the owner's own account.
   case own(value: String)
   /// The answer "not mine" (or an own account taken back): those transfers are spending.
@@ -24,21 +27,27 @@ public enum Correction: Equatable, Sendable {
   public func line(at date: Date = .now) -> String {
     let formatter = ISO8601DateFormatter()
     formatter.timeZone = .current
-    var fields: [String: Any] = ["time": formatter.string(from: date)]
-    switch self {
-    case .category(let id, let value): fields.merge(["edit": "category", "id": id, "value": value]) { $1 }
-    case .merchantCategory(let merchant, let value): fields.merge(["edit": "category", "merchant": merchant, "value": value]) { $1 }
-    case .amount(let id, let value): fields.merge(["edit": "amount", "id": id, "value": value]) { $1 }
-    case .hide(let id): fields.merge(["edit": "hide", "id": id]) { $1 }
-    case .unhide(let id): fields.merge(["edit": "unhide", "id": id]) { $1 }
-    case .seen(let id): fields.merge(["edit": "seen", "id": id]) { $1 }
-    case .unseen(let id): fields.merge(["edit": "unseen", "id": id]) { $1 }
-    case .own(let value): fields.merge(["edit": "own", "value": value]) { $1 }
-    case .notOwn(let value): fields.merge(["edit": "not-own", "value": value]) { $1 }
-    case .subscription(let merchant, let yes): fields.merge(["edit": "subscription", "merchant": merchant, "value": yes ? "yes" : "no"]) { $1 }
-    }
+    var fields = fields
+    fields["time"] = formatter.string(from: date)
     let data = (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
     return String(bytes: data, encoding: .utf8) ?? ""
+  }
+
+  private var fields: [String: Any] {
+    switch self {
+    case .category(let id, let value): ["edit": "category", "id": id, "value": value]
+    case .merchantCategory(let merchant, let value): ["edit": "category", "merchant": merchant, "value": value]
+    case .amount(let id, let value): ["edit": "amount", "id": id, "value": value]
+    case .hide(let id): ["edit": "hide", "id": id]
+    case .unhide(let id): ["edit": "unhide", "id": id]
+    case .seen(let id): ["edit": "seen", "id": id]
+    case .unseen(let id): ["edit": "unseen", "id": id]
+    case .delete(let id): ["edit": "delete", "id": id]
+    case .undelete(let id): ["edit": "undelete", "id": id]
+    case .own(let value): ["edit": "own", "value": value]
+    case .notOwn(let value): ["edit": "not-own", "value": value]
+    case .subscription(let merchant, let yes): ["edit": "subscription", "merchant": merchant, "value": yes ? "yes" : "no"]
+    }
   }
 
   /// Appends to this device's edits file through a coordinated write (iCloud sees one change).

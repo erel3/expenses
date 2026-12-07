@@ -15,6 +15,8 @@ public struct Reading: Codable, Sendable {
   public var uses: [String: Ledger.Use]
   /// What the statement merge did on this read.
   public var report: [MergeNote] = []
+  /// Deleted, restorable until the purge (Recently Deleted).
+  public var deleted: [Push] = []
 
   /// The last reading, saved for the next launch (Caches: the files in iCloud stay the truth).
   public static var cacheURL: URL {
@@ -62,20 +64,50 @@ public actor Reader {
     guard force || loaded != last else { return Outcome(files: files, loaded: loaded, reading: nil) }
     let reading = try read(loaded)
     last = loaded
+    purge(files, loaded)
     return Outcome(files: files, loaded: loaded, reading: reading)
+  }
+
+  static func purges(_ name: String, id: String) -> Bool {
+    if name.hasSuffix("-\(id).json") { return true }
+    #if os(macOS)
+    return name.range(of: #"-[0-9a-f]{6}\.json$"#, options: .regularExpression) == nil
+    #else
+    return false
+    #endif
+  }
+
+  /// How long a delete can be undone before the purge drops the line from its file.
+  public static let undoTime: TimeInterval = 7 * 24 * 3600
+
+  /// This install's own data files (`…-<id>.json`: one writer, this app) without the lines that
+  /// may go for good. Never another device's file: one writer per file. The Shortcuts-era files
+  /// (no install id in the name) were copied by the Mac's `--migrate` and are written by nobody
+  /// since, so the Mac purges them too.
+  func purge(_ files: ICloud.Files, _ loaded: Loaded, id: String = ICloud.installID) {
+    for file in files.data where Self.purges(file.lastPathComponent, id: id) {
+      // A plain look first: the coordinated write only when there is something to drop (a write
+      // wakes the folder's presenter, and every read would come back here).
+      guard let text = try? String(contentsOf: file, encoding: .utf8),
+            (try? parser.purge(text, edits: loaded.edits, keep: Self.undoTime)) != nil else { continue }
+      try? ICloud.rewrite(file) { text in
+        try parser.purge(text, edits: loaded.edits, keep: Self.undoTime)
+      }
+    }
   }
 
   func read(_ loaded: Loaded) throws -> Reading {
     let pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
     return Reading(
       pushes: pushes,
-      captured: (try? parser.captured(loaded.data, rules: loaded.rules)) ?? [],
+      captured: (try? parser.captured(loaded.data, rules: loaded.rules, edits: loaded.edits)) ?? [],
       subscriptions: (try? parser.subscriptions()) ?? [],
       rules: (try? parser.rules(loaded.rules)) ?? [],
       banks: (try? parser.banks(loaded.rules)) ?? [],
       categories: parser.categories(edits: loaded.edits),
       uses: Ledger.uses(pushes),
-      report: parser.report
+      report: parser.report,
+      deleted: parser.deleted
     )
   }
 }

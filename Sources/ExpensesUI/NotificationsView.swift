@@ -85,6 +85,7 @@ struct AppNotifications: View {
   let now: Date
   let calendar: Calendar
   @State private var teaching: Push?
+  @State private var deleting: Push?
 
   var body: some View {
     let uses = feed.uses
@@ -166,7 +167,9 @@ struct AppNotifications: View {
         if use == .unused { Button("Seen, Nothing to Do") { feed.apply(.seen(id: id)) } }
         if use == .seen { Button("Not Seen") { feed.apply(.unseen(id: id)) } }
         if use == .hidden { Button("Unhide") { feed.apply(.unhide(id: id)) } }
+        if use != .repeated { Button("Delete…", role: .destructive) { deleting = push } }
       }
     }
+    .deleteConfirmation($deleting, feed: feed)
   }
 }

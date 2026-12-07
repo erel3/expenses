@@ -122,6 +122,24 @@ public enum ICloud {
     if let error = coordination ?? failure { throw error }
   }
 
+  /// Rewrites one of this install's own files in a single coordinated write: read, `transform`,
+  /// write, with no append slipping in between. `transform` returns nil to leave the file alone.
+  /// Only the purge uses it (deleted lines and stored security codes out of the text).
+  public static func rewrite(_ file: URL, _ transform: (String) throws -> String?) throws {
+    var failure: Error?
+    var coordination: NSError?
+    NSFileCoordinator().coordinate(writingItemAt: file, options: .forReplacing, error: &coordination) { url in
+      do {
+        let text = try String(contentsOf: url, encoding: .utf8)
+        guard let new = try transform(text) else { return }
+        try Data(new.utf8).write(to: url, options: .atomic)
+      } catch {
+        failure = error
+      }
+    }
+    if let error = coordination ?? failure { throw error }
+  }
+
   /// The folder's names, listed inside a coordinated read of the folder: iCloud brings the listing
   /// up to date first. A plain listing on the iPhone missed files another device had just added
   /// (the 7 statements imported on the Mac, 2026-11-25), so the app showed none of them.

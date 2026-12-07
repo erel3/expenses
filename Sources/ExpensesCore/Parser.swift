@@ -28,6 +28,8 @@ public final class Parser {
   private var last: (pushes: JSValue, edits: String)?
   /// What the last reparse's statement merge did (folds, drops, edge keeps, replaced rows).
   public private(set) var report: [MergeNote] = []
+  /// What delete corrections took out on the last reparse (Recently Deleted).
+  public private(set) var deleted: [Push] = []
 
   public init(script: String) throws {
     guard let context = JSContext() else { throw ParserError.script("no JavaScript context") }
@@ -62,7 +64,8 @@ public final class Parser {
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
     let notes = JSValue(newArrayIn: context) as Any
-    let result = reparseLines.call(withArguments: [text, edits, notes, rules])
+    let gone = JSValue(newArrayIn: context) as Any
+    let result = reparseLines.call(withArguments: [text, edits, notes, rules, gone])
     let stringify = context.objectForKeyedSubscript("JSON")
     let json = stringify?.invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
@@ -73,6 +76,8 @@ public final class Parser {
     if let result { last = (result, edits) }
     let noted = stringify?.invokeMethod("stringify", withArguments: [notes])?.toString() ?? "[]"
     report = (try? JSONDecoder().decode([MergeNote].self, from: Data(noted.utf8))) ?? []
+    let goneText = stringify?.invokeMethod("stringify", withArguments: [gone])?.toString() ?? "[]"
+    deleted = (try? JSONDecoder().decode([Push].self, from: Data(goneText.utf8))) ?? []
     return pushes
   }
 
@@ -85,10 +90,10 @@ public final class Parser {
   }
 
   /// Every push as captured, once, newest first, with the ids `reparse` gives: the Notifications list.
-  public func captured(_ text: String, rules: String = "") throws -> [Push] {
+  public func captured(_ text: String, rules: String = "", edits: String = "") throws -> [Push] {
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
-    let result = capturedFunction.call(withArguments: [text, rules])
+    let result = capturedFunction.call(withArguments: [text, rules, edits])
     let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else { return [] }
@@ -109,6 +114,18 @@ public final class Parser {
   /// 0, every other word masked (parse.js `anonymizeStatement`).
   public func anonymizeStatement(_ text: String) throws -> String {
     try call("anonymizeStatement", [text]) ?? ""
+  }
+
+  /// One file's text without what may go for good (parse.js `purge`): deleted lines older than
+  /// `keep`, stored security codes. nil: nothing to drop, leave the file alone.
+  public func purge(_ text: String, edits: String, now: Date = .now, keep: TimeInterval) throws -> String? {
+    struct Purged: Decodable {
+      let text: String
+      let removed: Int
+    }
+    let result: Purged? = try call("purge", [text, edits, now.timeIntervalSince1970 * 1000, keep * 1000])
+    guard let result, result.removed > 0 else { return nil }
+    return result.text
   }
 
   /// The amounts a notification holds, for "What is this?" to offer.

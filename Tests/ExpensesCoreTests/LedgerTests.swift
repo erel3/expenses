@@ -160,6 +160,24 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(parser.report, [], "no statement: nothing to report")
   }
 
+  func testDeleteRestoreAndPurge() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let shop = #"{"time":"2026-12-01T10:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 000 ₸\nSHOP\nДоступно: 1 ₸"}"#
+    let id = try XCTUnwrap(try parser.reparse(shop).first?.id)
+    let at = Fixtures.date("2026-12-05T10:00:00+05:00")
+    let deleted = Correction.delete(id: id).line(at: at)
+    XCTAssertEqual(try parser.reparse(shop, edits: deleted).count, 0)
+    XCTAssertEqual(parser.deleted.map(\.id), [id])
+    XCTAssertEqual(try parser.captured(shop, edits: deleted).count, 0)
+    let restored = deleted + "\n" + Correction.undelete(id: id).line(at: at.addingTimeInterval(60))
+    XCTAssertEqual(try parser.reparse(shop, edits: restored).count, 1)
+    XCTAssertNil(try parser.purge(shop, edits: deleted, now: at.addingTimeInterval(3600), keep: Reader.undoTime), "inside the undo time")
+    XCTAssertEqual(try parser.purge(shop + "\n", edits: deleted, now: at.addingTimeInterval(8 * 86400), keep: Reader.undoTime), "")
+    XCTAssertTrue(Reader.purges("iPhone-2026-0a1b2c.json", id: "0a1b2c"))
+    XCTAssertFalse(Reader.purges("iPhone-2026-ffffff.json", id: "0a1b2c"), "another install's file")
+    XCTAssertTrue(Reader.purges("archive-2026.json", id: "0a1b2c"), "a migrated file: the Mac's")
+  }
+
   func testEachInstallWritesItsOwnFiles() {
     let folder = URL(filePath: "/tmp/Documents")
     let now = Fixtures.date("2026-12-07T12:00:00+05:00")
