@@ -29,6 +29,13 @@ public final class Teacher {
     public let text: String
     public let value: Double
     public let currency: String
+
+    public init(at: Int, text: String, value: Double, currency: String) {
+      self.at = at
+      self.text = text
+      self.value = value
+      self.currency = currency
+    }
   }
 
   public enum MerchantPick: Hashable, Sendable {

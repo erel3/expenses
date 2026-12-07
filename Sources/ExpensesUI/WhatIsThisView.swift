@@ -20,6 +20,9 @@ struct WhatIsThisView: View {
   @State private var preview: RulePreview?
   @State private var form: Rule?
   @State private var id = Rule.newID()
+  /// The on-device model is reading the notification / filled the picks in.
+  @State private var asking = false
+  @State private var suggested = false
   @Environment(\.dismiss) private var dismiss
 
   private let amounts: [Teacher.Amount]
@@ -85,6 +88,11 @@ struct WhatIsThisView: View {
             .pickerStyle(.segmented)
           }
         } footer: {
+          if asking {
+            Label("Apple Intelligence is reading it on this device…", systemImage: "apple.intelligence")
+          } else if suggested {
+            Label("Filled in by Apple Intelligence on this device: check before saving.", systemImage: "apple.intelligence")
+          }
           if kind == "dont-save" {
             Text(onlyThis ? "Hidden; it stays in the file."
                  : "Matching notifications are thrown away before they are written, for good. Use it for security codes.")
@@ -110,6 +118,19 @@ struct WhatIsThisView: View {
         }
       }
       .onAppear { rule = made() }
+      // The model's picks, only while the user has not changed the first guess meanwhile.
+      .task {
+        guard ModelSuggestion.isAvailable else { return }
+        asking = true
+        let guess = (kind, amount, merchant)
+        let suggestion = await ModelSuggestion.ask(push, amounts: amounts)
+        asking = false
+        guard let suggestion, guess == (kind, amount, merchant) else { return }
+        if let pick = suggestion.kind { kind = pick }
+        if let pick = suggestion.amount { amount = pick }
+        if let pick = suggestion.merchant { merchant = pick }
+        suggested = true
+      }
       .onChange(of: kind) { rule = made() }
       .onChange(of: amount) { rule = made() }
       .onChange(of: merchant) { rule = made() }
