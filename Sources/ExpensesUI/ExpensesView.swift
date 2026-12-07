@@ -31,6 +31,8 @@ public final class Feed {
   @ObservationIgnored public var add: ((ManualEntry) -> Void)?
   /// Every rule (parse.js `ruleList`): own ones first, each with its switch.
   public var rules: [Rule] = []
+  /// The banks with built-in rules, each with its switch.
+  public var banks: [Bank] = []
   /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
   @ObservationIgnored public var changeRule: ((RuleChange) -> Void)?
   /// Makes and previews rules from a notification over the last read; nil: no "What is this?".
@@ -85,6 +87,7 @@ public final class Feed {
     captured = reading.captured
     subscriptions = reading.subscriptions
     rules = reading.rules
+    banks = reading.banks
     categories = reading.categories
     uses = reading.uses
   }
@@ -159,7 +162,10 @@ public struct ExpensesView<Settings: View>: View {
       .badge(NotificationsView.notHandled(feed).count)
       Tab("Settings", systemImage: "gearshape", value: Page.settings) {
         NavigationStack {
-          Form { settings }
+          Form {
+            BanksSection(feed: feed)
+            settings
+          }
             .formStyle(.grouped)
             .navigationTitle("Settings")
         }

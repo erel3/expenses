@@ -51,6 +51,9 @@ struct RulesView: View {
           Text([example.title, example.body].compactMap { $0 }.joined(separator: "\n"))
             .font(.caption).foregroundStyle(.secondary).lineLimit(3)
         }
+        if rule.bankOff == true {
+          Text("Bank off in Settings").font(.caption).foregroundStyle(.orange)
+        }
         if let reads = rule.reads, let amount = reads.amount {
           Text("reads \(Money.tenge(reads.kzt ?? amount))\(reads.merchant.map { " · \($0)" } ?? "")")
             .font(.caption).foregroundStyle(.green)
@@ -61,7 +64,7 @@ struct RulesView: View {
         .labelsHidden()
         .disabled(feed.changeRule == nil)
     }
-    .opacity(rule.enabled == false ? 0.5 : 1)
+    .opacity(rule.enabled == false || rule.bankOff == true ? 0.5 : 1)
   }
 }
 

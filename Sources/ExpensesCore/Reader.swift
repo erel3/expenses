@@ -8,6 +8,7 @@ public struct Reading: Codable, Sendable {
   public var captured: [Push]
   public var subscriptions: [Subscription]
   public var rules: [Rule]
+  public var banks: [Bank] = []
   public var categories: [String]
   /// What became of each captured notification, by id (`Ledger.uses`): worked out once per read,
   /// not on every redraw.
@@ -69,6 +70,7 @@ public actor Reader {
       captured: (try? parser.captured(loaded.data, rules: loaded.rules)) ?? [],
       subscriptions: (try? parser.subscriptions()) ?? [],
       rules: (try? parser.rules(loaded.rules)) ?? [],
+      banks: (try? parser.banks(loaded.rules)) ?? [],
       categories: parser.categories(edits: loaded.edits),
       uses: Ledger.uses(pushes)
     )

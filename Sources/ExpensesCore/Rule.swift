@@ -17,6 +17,8 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
   public var example: Example?
   public var builtIn: Bool?
   public var enabled: Bool?
+  /// A built-in rule whose bank is switched off (Settings → Banks).
+  public var bankOff: Bool?
   public var reads: Reads?
 
   public struct When: Codable, Hashable, Sendable {
@@ -132,9 +134,31 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
     var rule = self
     rule.builtIn = nil
     rule.enabled = nil
+    rule.bankOff = nil
     rule.reads = nil
     return rule
   }
+}
+
+/// A bank with built-in rules (parse.js `banks`).
+public struct Bank: Codable, Hashable, Sendable, Identifiable {
+  /// What its rules match: "Kaspi".
+  public var app: String
+  /// The app name its notifications carry, as the automation lists it: "Kaspi.kz".
+  public var name: String
+  public var on: Bool
+  public var rules: Int
+  public var id: String { app }
+
+  public init(app: String, name: String, on: Bool, rules: Int) {
+    self.app = app
+    self.name = name
+    self.on = on
+    self.rules = rules
+  }
+
+  /// Whether notifications of `appName` ("Kaspi.kz") are this bank's, as parse.js matches.
+  public func owns(_ appName: String) -> Bool { appName.lowercased().contains(app.lowercased()) }
 }
 
 /// A change to the rules, appended to this install's rules-<device>-<id>.json; parse.js
@@ -146,6 +170,8 @@ public enum RuleChange: Equatable, Sendable {
   case enable(id: String, on: Bool)
   /// An own rule gone.
   case delete(id: String)
+  /// A bank's built-in rules switched together (`Bank.app`: "Kaspi").
+  case bank(app: String, on: Bool)
 
   public func line(at date: Date = .now) -> String {
     let formatter = ISO8601DateFormatter()
@@ -159,6 +185,7 @@ public enum RuleChange: Equatable, Sendable {
       fields["rule"] = (try? JSONSerialization.jsonObject(with: data)) ?? [:]
     case .enable(let id, let on): fields[on ? "rule-on" : "rule-off"] = id
     case .delete(let id): fields["rule-delete"] = id
+    case .bank(let app, let on): fields[on ? "app-on" : "app-off"] = app
     }
     let data = (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
     return String(bytes: data, encoding: .utf8) ?? ""

@@ -220,6 +220,21 @@ final class LedgerTests: XCTestCase {
     XCTAssertFalse(parser.shouldSave(ad, rules: rules + "\n" + dontSave))
   }
 
+  func testBanksSwitchTogetherAndCodesAreNeverSaved() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    XCTAssertEqual(try parser.banks().map(\.name), ["Kaspi.kz", "Freedom", "Halyk"])
+    XCTAssertTrue(try parser.banks().allSatisfy(\.on), "a bank with no line is on")
+    let off = RuleChange.bank(app: "Kaspi", on: false).line(at: Fixtures.date("2026-12-07T12:00:00+05:00"))
+    XCTAssertEqual(off.contains(#""app-off":"Kaspi""#), true)
+    XCTAssertEqual(try parser.banks(off).first?.on, false)
+    let buy = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 500 ₸\nSHOP\nДоступно: 1 ₸"}"#)
+    let code = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Вы совершаете платеж в SHOP 1 500 ₸\nКод: 000000"}"#)
+    let pushes = try parser.reparse(buy, rules: off)
+    XCTAssertEqual(Ledger.uses(pushes)[pushes[0].id ?? ""], .unused, "Kaspi off: its purchase is not read")
+    XCTAssertFalse(parser.shouldSave(code, rules: off), "a security code is never saved, bank on or off")
+    XCTAssertEqual(try parser.rules(off).first { $0.id == "kaspi-purchase" }?.bankOff, true)
+  }
+
   @MainActor
   func testWhatIsThisMakesARuleAndPreviewsIt() async throws {
     let script = try String(contentsOf: Fixtures.parseJS, encoding: .utf8)

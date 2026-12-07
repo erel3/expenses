@@ -44,7 +44,7 @@ struct RootView: View {
         }))
       }
     }
-    .sheet(isPresented: $settingUp) { CaptureSetupView(captured: model.feed.captured) }
+    .sheet(isPresented: $settingUp) { CaptureSetupView(feed: model.feed) }
     .onChange(of: model.needsSetup) { _, needed in
       if needed, !offeredSetup {
         offeredSetup = true

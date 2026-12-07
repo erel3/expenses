@@ -90,7 +90,16 @@ struct AppNotifications: View {
     let uses = feed.uses
     let open = pushes.filter { NotificationsView.use(of: $0, in: uses) == .unused }
     let rules = feed.rules.filter { $0.isFor(app: app) }
+    let bank = feed.banks.first { $0.owns(app) }
     return List {
+      if let bank, !bank.on {
+        Section {
+          Button("Turn On \(bank.name) Rules") { feed.changeRule?(.bank(app: bank.app, on: true)) }
+            .disabled(feed.changeRule == nil)
+        } footer: {
+          Text("\(bank.name) is off in Settings → Banks: its built-in rules read nothing.")
+        }
+      }
       Section {
         NavigationLink {
           RulesView(app: app, feed: feed)

@@ -94,6 +94,11 @@ public final class Parser {
     try call("ruleList", [rules]) ?? []
   }
 
+  /// Every bank with built-in rules and its switch.
+  public func banks(_ rules: String = "") throws -> [Bank] {
+    try call("banks", [rules]) ?? []
+  }
+
   /// The amounts a notification holds, for "What is this?" to offer.
   public func amounts(in push: Push) throws -> [Teacher.Amount] {
     try call("amountsIn", [Self.note(push)]) ?? []
