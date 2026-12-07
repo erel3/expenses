@@ -125,22 +125,29 @@ struct AppNotifications: View {
 
   private func row(_ push: Push, _ uses: [String: Ledger.Use]) -> some View {
     let use = NotificationsView.use(of: push, in: uses)
-    return HStack(alignment: .top, spacing: 10) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(push.date.map { Dates.day($0, now: now, calendar: calendar) + " " + Dates.time($0, calendar: calendar) } ?? push.time)
-          .font(.caption).foregroundStyle(.secondary)
-        Text(push.title).bold()
-        Text(push.body).foregroundStyle(.secondary).lineLimit(4)
+    // What no rule reads opens "What Is This?"; the whole card is the button (selectable text took
+    // the taps, only the gaps answered). The text is selectable in the sheet.
+    let teachable = canTeach && (use == .unused || use == .seen)
+    return Button { if teachable { teaching = push } } label: {
+      HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text(push.date.map { Dates.day($0, now: now, calendar: calendar) + " " + Dates.time($0, calendar: calendar) } ?? push.time)
+            .font(.caption).foregroundStyle(.secondary)
+          Text(push.title).bold()
+          Text(push.body).foregroundStyle(.secondary).lineLimit(4)
+        }
+        Spacer(minLength: 4)
+        VStack(alignment: .trailing, spacing: 6) {
+          NotificationsView.mark(use).font(.caption).labelStyle(.titleAndIcon).fixedSize()
+          if teachable { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary) }
+        }
       }
-      .textSelection(.enabled)
-      Spacer(minLength: 4)
-      NotificationsView.mark(use).font(.caption).labelStyle(.titleAndIcon).fixedSize()
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.vertical, 2)
+      .contentShape(Rectangle())
     }
-    .padding(.vertical, 2)
+    .buttonStyle(.plain)
     .opacity(use == .hidden ? 0.45 : 1)
-    .contentShape(Rectangle())
-    // A tap teaches what it is; only what no rule reads, a read one already has its rule.
-    .onTapGesture { if canTeach, use == .unused || use == .seen { teaching = push } }
     // Only what reparse listed: a repeat or a push the statement replaced is not there.
     .contextMenu {
       if feed.apply != nil, let id = push.id {
