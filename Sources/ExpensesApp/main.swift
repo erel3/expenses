@@ -4,6 +4,8 @@ import ExpensesCore
 // `Expenses --import a.pdf b.pdf`: Kaspi Gold statements into the container, no window, then exit
 // (the first bulk import; the window's gear menu does the same one at a time).
 // `Expenses --migrate`: the old Shortcuts → Expenses files into the container (see `Migration`).
+// Neither in the App Store build: a sandboxed app reads only what the user picks.
+#if !APPSTORE
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.first == "--import" || arguments.first == "--migrate" {
   guard let documents = ICloud.documents else {
@@ -38,6 +40,7 @@ if arguments.first == "--import" || arguments.first == "--migrate" {
     exit(1)
   }
 }
+#endif
 
 // Background app (LSUIElement): no Dock icon while it only feeds the widget. Opening it from
 // Finder or Spotlight shows the payments window, and the Dock icon with it.

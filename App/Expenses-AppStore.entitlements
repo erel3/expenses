@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The Mac App Store build (`just appstore-mac`): sandboxed. The iCloud container and the App
+       Group as in the direct build; the network for exchange rates (a currency and a date, nothing
+       else); statements only as the user picks them. -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.files.user-selected.read-only</key>
+  <true/>
+  <key>com.apple.application-identifier</key>
+  <string>73R36N2A46.com.akim.expenses</string>
+  <key>com.apple.developer.team-identifier</key>
+  <string>73R36N2A46</string>
+  <key>com.apple.developer.icloud-container-environment</key>
+  <string>Production</string>
+  <key>com.apple.developer.icloud-container-identifiers</key>
+  <array>
+    <string>iCloud.com.akim.expenses</string>
+  </array>
+  <key>com.apple.developer.icloud-services</key>
+  <array>
+    <string>CloudDocuments</string>
+  </array>
+  <key>com.apple.developer.ubiquity-container-identifiers</key>
+  <array>
+    <string>iCloud.com.akim.expenses</string>
+  </array>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>73R36N2A46.com.akim.expenses</string>
+  </array>
+</dict>
+</plist>
