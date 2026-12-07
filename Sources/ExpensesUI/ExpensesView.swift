@@ -33,6 +33,8 @@ public final class Feed {
   public var rules: [Rule] = []
   /// The banks with built-in rules, each with its switch.
   public var banks: [Bank] = []
+  /// What the statement merge did on the last read.
+  public var report: [MergeNote] = []
   /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
   @ObservationIgnored public var changeRule: ((RuleChange) -> Void)?
   /// Makes and previews rules from a notification over the last read; nil: no "What is this?".
@@ -88,6 +90,7 @@ public final class Feed {
     subscriptions = reading.subscriptions
     rules = reading.rules
     banks = reading.banks
+    report = reading.report
     categories = reading.categories
     uses = reading.uses
   }
@@ -165,6 +168,21 @@ public struct ExpensesView<Settings: View>: View {
           Form {
             BanksSection(feed: feed)
             settings
+            StatementSupportSection()
+            if !feed.report.isEmpty {
+              Section {
+                NavigationLink {
+                  MergeReportView(notes: feed.report, now: now, calendar: calendar)
+                } label: {
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text("Statement Merge")
+                    Text(MergeNote.summary(feed.report)).font(.caption).foregroundStyle(.secondary)
+                  }
+                }
+              } footer: {
+                Text("Statements win on the days they cover: notifications are matched to their rows.")
+              }
+            }
           }
             .formStyle(.grouped)
             .navigationTitle("Settings")

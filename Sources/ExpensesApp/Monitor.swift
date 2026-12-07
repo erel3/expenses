@@ -92,7 +92,8 @@ final class Monitor {
   }
 
   /// Kaspi Gold statements (PDF) into the Expenses folder, then read again. One line per file.
-  func importStatements(_ pdfs: [URL]) -> [String] {
+  /// Then reads, and adds what the merge did.
+  func importStatements(_ pdfs: [URL]) async -> [String] {
     guard let parser = try? Parser() else { return ["parse.js is missing"] }
     guard let folder else { return ["iCloud Drive is off for Expenses"] }
     let reports = pdfs.map { pdf in
@@ -103,8 +104,8 @@ final class Monitor {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
       }
     }
-    read()
-    return reports
+    await readNow()
+    return reports + ["", MergeNote.summary(feed.report)]
   }
 
   /// Reads in the background (the Reader, off the main thread); the window keeps what it shows

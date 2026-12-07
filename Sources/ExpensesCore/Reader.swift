@@ -13,6 +13,8 @@ public struct Reading: Codable, Sendable {
   /// What became of each captured notification, by id (`Ledger.uses`): worked out once per read,
   /// not on every redraw.
   public var uses: [String: Ledger.Use]
+  /// What the statement merge did on this read.
+  public var report: [MergeNote] = []
 
   /// The last reading, saved for the next launch (Caches: the files in iCloud stay the truth).
   public static var cacheURL: URL {
@@ -72,7 +74,8 @@ public actor Reader {
       rules: (try? parser.rules(loaded.rules)) ?? [],
       banks: (try? parser.banks(loaded.rules)) ?? [],
       categories: parser.categories(edits: loaded.edits),
-      uses: Ledger.uses(pushes)
+      uses: Ledger.uses(pushes),
+      report: parser.report
     )
   }
 }

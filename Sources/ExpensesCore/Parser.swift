@@ -26,6 +26,8 @@ public final class Parser {
   private let shouldSaveFunction: JSValue
   /// The last reparse's result and corrections, still in JavaScript: what `subscriptions` reads.
   private var last: (pushes: JSValue, edits: String)?
+  /// What the last reparse's statement merge did (folds, drops, edge keeps, replaced rows).
+  public private(set) var report: [MergeNote] = []
 
   public init(script: String) throws {
     guard let context = JSContext() else { throw ParserError.script("no JavaScript context") }
@@ -59,14 +61,18 @@ public final class Parser {
   public func reparse(_ text: String, edits: String = "", rules: String = "") throws -> [Push] {
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
-    let result = reparseLines.call(withArguments: [text, edits, NSNull(), rules])
-    let json = context.objectForKeyedSubscript("JSON").invokeMethod("stringify", withArguments: [result as Any])
+    let notes = JSValue(newArrayIn: context) as Any
+    let result = reparseLines.call(withArguments: [text, edits, notes, rules])
+    let stringify = context.objectForKeyedSubscript("JSON")
+    let json = stringify?.invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }
     guard let json, json.isString, let data = json.toString().data(using: .utf8) else {
       throw ParserError.result("no JSON came back")
     }
     let pushes = try JSONDecoder().decode([Push].self, from: data)
     if let result { last = (result, edits) }
+    let noted = stringify?.invokeMethod("stringify", withArguments: [notes])?.toString() ?? "[]"
+    report = (try? JSONDecoder().decode([MergeNote].self, from: Data(noted.utf8))) ?? []
     return pushes
   }
 
@@ -97,6 +103,12 @@ public final class Parser {
   /// Every bank with built-in rules and its switch.
   public func banks(_ rules: String = "") throws -> [Bank] {
     try call("banks", [rules]) ?? []
+  }
+
+  /// A statement of a bank nobody reads yet, safe to send: layout and bank words kept, every digit
+  /// 0, every other word masked (parse.js `anonymizeStatement`).
+  public func anonymizeStatement(_ text: String) throws -> String {
+    try call("anonymizeStatement", [text]) ?? ""
   }
 
   /// The amounts a notification holds, for "What is this?" to offer.

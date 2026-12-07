@@ -47,10 +47,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     panel.allowsMultipleSelection = true
     panel.message = "Kaspi Gold statements (Kaspi.kz → Gold → Statement, PDF)"
     guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-    let alert = NSAlert()
-    alert.messageText = "Imported"
-    alert.informativeText = monitor.importStatements(panel.urls).joined(separator: "\n")
-    alert.runModal()
+    Task {
+      let lines = await monitor.importStatements(panel.urls)
+      let alert = NSAlert()
+      alert.messageText = "Imported"
+      alert.informativeText = lines.joined(separator: "\n") + "\n\nSettings → Statement Merge lists every match and drop."
+      alert.runModal()
+    }
   }
 
   func windowWillClose(_ notification: Notification) {

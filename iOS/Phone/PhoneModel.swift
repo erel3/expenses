@@ -52,7 +52,8 @@ final class PhoneModel {
   }
 
   /// Kaspi Gold statements picked in Files or shared from another app, into the container.
-  func importStatements(_ pdfs: [URL]) -> String {
+  /// Then reads, and adds what the merge did.
+  func importStatements(_ pdfs: [URL]) async -> String {
     guard let parser = try? Parser() else { return "parse.js is missing" }
     guard let folder else { return "Turn on iCloud Drive for Expenses first" }
     let reports = pdfs.map { pdf in
@@ -65,8 +66,8 @@ final class PhoneModel {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
       }
     }
-    read()
-    return reports.joined(separator: "\n")
+    await readNow()
+    return (reports + ["", MergeNote.summary(feed.report), "Settings → Statement Merge lists every match and drop."]).joined(separator: "\n")
   }
 
   /// Reads once the container is known; the first time it is asked for off the main thread.

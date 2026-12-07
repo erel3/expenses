@@ -144,6 +144,22 @@ final class LedgerTests: XCTestCase {
     XCTAssertNil(Push.fastTime("2026-13-07T13:58:00+05:00"))
   }
 
+  func testTheMergeReportComesBackWithTheRead() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    // A statement of 01–10.12 (issued the 11th) with one row; a push it lists, one it does not.
+    let header = #"{"statement":"kaspi-gold","from":"2026-12-01","to":"2026-12-10","issued":"2026-12-11"}"#
+    let row = #"{"app":"Kaspi statement","time":"2026-12-05T12:00:00+05:00","date":"2026-12-05","seq":1,"#
+      + #""body":"05.12.26 - 2 500,00 ₸ Покупка SMALL","statement":"2026-12-01_2026-12-10"}"#
+    let listed = #"{"time":"2026-12-05T10:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 2 500 ₸\nSMALL\nДоступно: 1 ₸"}"#
+    let missing = #"{"time":"2026-12-06T10:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 999 ₸\nGONE\nДоступно: 1 ₸"}"#
+    _ = try parser.reparse([header, row, listed, missing].joined(separator: "\n"))
+    XCTAssertEqual(parser.report.map(\.kind), [.folded, .dropped])
+    XCTAssertEqual(parser.report.last?.merchant, "GONE")
+    XCTAssertEqual(MergeNote.summary(parser.report), "1 notification matched, 0 typed entries matched, 1 dropped, 0 kept at the edges")
+    _ = try parser.reparse(listed)
+    XCTAssertEqual(parser.report, [], "no statement: nothing to report")
+  }
+
   func testEachInstallWritesItsOwnFiles() {
     let folder = URL(filePath: "/tmp/Documents")
     let now = Fixtures.date("2026-12-07T12:00:00+05:00")

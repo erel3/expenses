@@ -140,21 +140,26 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
   }
 }
 
-/// A bank with built-in rules (parse.js `banks`).
+/// A group of rules switched together (parse.js `banks`): a bank with built-in rules, or an app
+/// the user taught rules for (a bank Expenses does not know).
 public struct Bank: Codable, Hashable, Sendable, Identifiable {
   /// What its rules match: "Kaspi".
   public var app: String
   /// The app name its notifications carry, as the automation lists it: "Kaspi.kz".
   public var name: String
   public var on: Bool
+  /// Built-in and own rules together.
   public var rules: Int
+  /// False for a bank only the user's own rules read.
+  public var builtIn: Bool?
   public var id: String { app }
 
-  public init(app: String, name: String, on: Bool, rules: Int) {
+  public init(app: String, name: String, on: Bool, rules: Int, builtIn: Bool = true) {
     self.app = app
     self.name = name
     self.on = on
     self.rules = rules
+    self.builtIn = builtIn
   }
 
   /// Whether notifications of `appName` ("Kaspi.kz") are this bank's, as parse.js matches.

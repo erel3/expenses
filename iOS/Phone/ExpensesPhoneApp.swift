@@ -52,11 +52,11 @@ struct RootView: View {
       }
     }
     .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-      if case .success(let pdfs) = result, !pdfs.isEmpty { imported = model.importStatements(pdfs) }
+      if case .success(let pdfs) = result, !pdfs.isEmpty { Task { imported = await model.importStatements(pdfs) } }
     }
     // "Open in Expenses" from the share sheet (a statement PDF saved from Kaspi).
     .onOpenURL { url in
-      if url.isFileURL, url.pathExtension.lowercased() == "pdf" { imported = model.importStatements([url]) }
+      if url.isFileURL, url.pathExtension.lowercased() == "pdf" { Task { imported = await model.importStatements([url]) } }
     }
     .alert("Imported", isPresented: Binding(get: { imported != nil }, set: { if !$0 { imported = nil } })) {
       Button("OK") { imported = nil }
