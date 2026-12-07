@@ -75,6 +75,8 @@ _bundle variant:
   done
   cp "$app_profile" "{{app}}/Contents/embedded.provisionprofile"
   [ -z "$widget_profile" ] || cp "$widget_profile" "{{appex}}/Contents/embedded.provisionprofile"
+  # Extended attributes (provenance, Finder info) would ride into the pkg as ._ files.
+  xattr -cr "{{app}}"
   # Inside out: the extension first, then the app that seals it.
   ts="--timestamp=none"; [ "${RELEASE:-0}" = 1 ] || [ "{{variant}}" = appstore ] && ts="--timestamp"
   codesign --force "$ts" -o runtime --entitlements "$widget_entitlements" --sign "$sign" "{{appex}}"

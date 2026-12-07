@@ -40,7 +40,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # The store's validator wants every orientation in the base key (iPad multitasking); the
+        # iPhone keeps portrait through its own key.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown,
+                                           UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~iphone: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         # "Open in Expenses" for a statement PDF from the share sheet (copied in, not edited in place).
         CFBundleDocumentTypes:
