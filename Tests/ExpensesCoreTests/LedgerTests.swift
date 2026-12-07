@@ -463,6 +463,19 @@ final class CurrencyTests: XCTestCase {
     XCTAssertEqual(Converter.convert([monthly], to: "USD", rates: rates).map { [$0.value, $0.previous] }, [[5, 4]])
   }
 
+  func testAnOlderSnapshotKeepsItsAmounts() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "snapshot-kzt-\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let now = Date.now
+    let push = Push(time: now.formatted(.iso8601), app: "Kaspi.kz", title: "Покупка", body: "1 500 ₸",
+                    amount: 1500, currency: "₸", value: 1500, merchant: "SHOP")
+    try Snapshot(pushes: [push], now: now).save(to: url)
+    let written = try String(contentsOf: url, encoding: .utf8)
+    XCTAssertTrue(written.contains(#""value":1500"#), written)
+    try Data(written.replacingOccurrences(of: #""value":"#, with: #""kzt":"#).utf8).write(to: url)
+    XCTAssertEqual(Snapshot.load(from: url).payments.first?.value, 1500)
+  }
+
   /// The real source: `EXPENSES_NETWORK_TEST=1 just test`. Asks two dates' USD rates, nothing else.
   func testTheRateSourceAnswers() async throws {
     try XCTSkipUnless(ProcessInfo.processInfo.environment["EXPENSES_NETWORK_TEST"] == "1")
