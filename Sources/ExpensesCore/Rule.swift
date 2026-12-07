@@ -204,3 +204,26 @@ public enum RuleChange: Equatable, Sendable {
     try ICloud.append(line(at: date), to: file)
   }
 }
+
+/// Own rules as a file to share ("my Jusan rules"): what the user exports from an app's rules and
+/// imports on another install or another person's. Only the rule itself travels: no switch, no
+/// example read, never a notification.
+public enum RuleFile {
+  struct Content: Codable {
+    var expensesRules = 1
+    var rules: [Rule]
+  }
+
+  public static func data(_ rules: [Rule]) -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    return (try? encoder.encode(Content(rules: rules.map(\.stored)))) ?? Data()
+  }
+
+  /// The rules a shared file holds; throws on anything that is not one.
+  public static func rules(in data: Data) throws -> [Rule] {
+    let content = try JSONDecoder().decode(Content.self, from: data)
+    guard content.expensesRules == 1 else { throw LibraryError("This rules file is from a newer Expenses.") }
+    return content.rules.map(\.stored)
+  }
+}

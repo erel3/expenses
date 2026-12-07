@@ -18,6 +18,7 @@ struct BanksSection: View {
         }
         .disabled(feed.changeRule == nil)
       }
+      ImportRulesButton(feed: feed)
     } header: {
       Text("Your banks")
     } footer: {

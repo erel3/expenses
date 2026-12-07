@@ -37,6 +37,7 @@ struct RulesView: View {
           Button { editing = Rule(id: Rule.newID(), app: app, kind: "ignore") } label: { Label("New Rule", systemImage: "plus") }
         }
       }
+      ToolbarItem(placement: .secondaryAction) { ShareRulesButton(app: app, rules: own) }
     }
     .sheet(item: $editing) { rule in
       RuleEditor(rule: rule, isNew: !own.contains { $0.id == rule.id }) { feed.changeRule?(.save($0)) }

@@ -188,6 +188,23 @@ final class LedgerTests: XCTestCase {
     XCTAssertFalse(AddRequest.take(at: now.addingTimeInterval(120), defaults: defaults), "stale")
   }
 
+  func testRulesTravelAsAFile() throws {
+    var jusan = Rule(id: "own-jusan", app: "Jusan", kind: "payment", when: .init(body: .init(starts: .init(["Оплата"]))),
+                     amount: .init(after: "Оплата"), merchant: .init(lineAfter: "Оплата"))
+    jusan.enabled = false
+    jusan.reads = .init(amount: 1)
+    let file = RuleFile.data([jusan])
+    XCTAssertFalse(String(bytes: file, encoding: .utf8)?.contains("enabled") ?? true, "only the rule travels")
+    XCTAssertEqual(try RuleFile.rules(in: file), [jusan.stored])
+    XCTAssertThrowsError(try RuleFile.rules(in: Data("{\"rules\": 1}".utf8)))
+    XCTAssertThrowsError(try RuleFile.rules(in: Data(#"{"expensesRules": 2, "rules": []}"#.utf8)), "a newer format")
+    // Imported, it reads: saved as an own rule like any other.
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let rules = try RuleFile.rules(in: file).map { RuleChange.save($0).line(at: Fixtures.date("2026-12-07T12:00:00+05:00")) }.joined(separator: "\n")
+    let note = #"{"time":"2026-12-07T13:00:00+05:00","app":"Jusan","title":"Jusan","subtitle":"","body":"Оплата 1 200 ₸\nCAFE"}"#
+    XCTAssertEqual(try parser.reparse(note, rules: rules).first?.amount, 1200)
+  }
+
   func testEachInstallWritesItsOwnFiles() {
     let folder = URL(filePath: "/tmp/Documents")
     let now = Fixtures.date("2026-12-07T12:00:00+05:00")
