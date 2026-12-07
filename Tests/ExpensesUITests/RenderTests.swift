@@ -191,6 +191,13 @@ final class RenderTests: XCTestCase {
     let onboarding = Feed()
     onboarding.captured = [saved]
     onboarding.banks = [Bank(app: "Kaspi", name: "Kaspi.kz", on: true, rules: 7), Bank(app: "Freedom", name: "Freedom", on: false, rules: 9)]
+    var sampleRule = Rule(id: "kaspi-purchase", app: "Kaspi", kind: "payment",
+                        when: .init(title: .init(starts: .init(["Kaspi Gold"])), body: .init(starts: .init(["Покупка:"]))),
+                        example: .init(title: "Kaspi Gold", body: "Покупка: 2 500 ₸\nSMALL\nДоступно: 1 ₸"))
+    sampleRule.builtIn = true
+    sampleRule.reads = .init(amount: 2500, kzt: 2500, merchant: "SMALL")
+    onboarding.rules = [sampleRule]
+    XCTAssertEqual(CaptureSetupView(feed: onboarding, now: Self.now).sample?.id, "kaspi-purchase")
     try renderWindow(CaptureSetupView(feed: onboarding, now: Self.now), name: "capture-setup")
     try renderWindow(CaptureSetupView(feed: Feed(), now: Self.now), name: "capture-setup-waiting")
     let empty = Feed(problem: "No payments yet: add one, or set up automatic capture")

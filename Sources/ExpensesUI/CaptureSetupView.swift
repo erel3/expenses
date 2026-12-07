@@ -8,6 +8,14 @@ public struct CaptureSetupView: View {
   let feed: Feed
   let now: Date
   @Environment(\.dismiss) private var dismiss
+  @State private var trying = false
+
+  /// A built-in payment rule of a bank that is on, with its example and what it reads: what a
+  /// notification becomes, shown without a bank account or the automation (App Review too).
+  var sample: Rule? {
+    let on = Set(feed.banks.filter(\.on).map(\.app))
+    return feed.rules.first { $0.builtIn == true && $0.kind == "payment" && on.contains($0.app) && $0.example != nil && $0.reads?.amount != nil }
+  }
 
   public init(feed: Feed, now: Date = .now) {
     self.feed = feed
@@ -49,6 +57,30 @@ public struct CaptureSetupView: View {
           Text("Save every bank notification")
         } footer: {
           Text("Expenses keeps each notification as it came and reads the payments out of it. Nothing leaves your iCloud.")
+        }
+        if let sample, let example = sample.example, let reads = sample.reads {
+          Section {
+            if trying {
+              VStack(alignment: .leading, spacing: 4) {
+                Text(NotificationsView.name(sample.app)).font(.caption.bold()).foregroundStyle(.secondary)
+                if let title = example.title { Text(title).font(.subheadline.bold()) }
+                if let body = example.body { Text(body).font(.subheadline) }
+              }
+              .padding(10)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .background(RoundedRectangle(cornerRadius: 12).fill(.quaternary))
+              Label("A payment of \(Money.tenge(reads.kzt ?? reads.amount ?? 0))\(reads.merchant.map { " at \($0)" } ?? "")",
+                    systemImage: "arrow.down.circle.fill")
+                .foregroundStyle(.green)
+              Text("Read by the rule: \(RuleText.summary(sample))").font(.caption).foregroundStyle(.secondary)
+            } else {
+              Button("Try With a Sample Notification") { trying = true }
+            }
+          } header: {
+            Text("Try it")
+          } footer: {
+            Text("What a bank notification becomes. Nothing is saved.")
+          }
         }
         Section("Status") {
           if let last {
