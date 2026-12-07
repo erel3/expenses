@@ -37,6 +37,8 @@ public final class Feed {
   public var report: [MergeNote] = []
   /// Deleted, restorable until the purge (Settings → Recently Deleted).
   public var deleted: [Push] = []
+  /// Set by the app to open the Add Expense form (the Control Center control).
+  public var wantsAdd = false
   /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
   @ObservationIgnored public var changeRule: ((RuleChange) -> Void)?
   /// Makes and previews rules from a notification over the last read; nil: no "What is this?".
@@ -207,6 +209,12 @@ public struct ExpensesView<Settings: View>: View {
             .navigationTitle("Settings")
         }
       }
+    }
+    .onChange(of: feed.wantsAdd, initial: true) { _, wanted in
+      guard wanted, feed.add != nil else { return }
+      feed.wantsAdd = false
+      tab = .payments
+      adding = true
     }
     .tabViewStyle(.sidebarAdaptable)
     #if os(iOS)

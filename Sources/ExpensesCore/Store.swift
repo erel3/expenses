@@ -247,3 +247,20 @@ public enum Store {
 
   public static var snapshotURL: URL { directory.appendingPathComponent("snapshot.json") }
 }
+
+/// "Open Add Expense", asked by the Control Center control: a time in the app group, taken once by
+/// the app when it comes up. Fresh for a minute, so a stale request never opens the form later.
+public enum AddRequest {
+  static let key = "addExpenseRequested"
+
+  public static func post(at date: Date = .now, defaults: UserDefaults? = UserDefaults(suiteName: Store.appGroup)) {
+    defaults?.set(date.timeIntervalSince1970, forKey: key)
+  }
+
+  /// Whether a request of the last minute waits; clears it.
+  public static func take(at date: Date = .now, defaults: UserDefaults? = UserDefaults(suiteName: Store.appGroup)) -> Bool {
+    guard let defaults, let asked = defaults.object(forKey: key) as? Double else { return false }
+    defaults.removeObject(forKey: key)
+    return date.timeIntervalSince1970 - asked < 60
+  }
+}

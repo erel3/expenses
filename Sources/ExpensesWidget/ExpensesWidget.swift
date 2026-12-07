@@ -62,6 +62,15 @@ struct EntryView: View {
 }
 
 @main
+struct ExpensesWidgets: WidgetBundle {
+  var body: some Widget {
+    SpendingWidget()
+    #if os(iOS)
+    AddExpenseControl()
+    #endif
+  }
+}
+
 struct SpendingWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "com.akim.expenses.widget", provider: Provider()) { entry in

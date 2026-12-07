@@ -178,6 +178,16 @@ final class LedgerTests: XCTestCase {
     XCTAssertTrue(Reader.purges("archive-2026.json", id: "0a1b2c"), "a migrated file: the Mac's")
   }
 
+  func testAnAddRequestIsTakenOnceAndOnlyFresh() throws {
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: "expenses-tests-add-request"))
+    let now = Fixtures.date("2026-12-07T12:00:00+05:00")
+    AddRequest.post(at: now, defaults: defaults)
+    XCTAssertTrue(AddRequest.take(at: now.addingTimeInterval(5), defaults: defaults))
+    XCTAssertFalse(AddRequest.take(at: now.addingTimeInterval(6), defaults: defaults), "taken once")
+    AddRequest.post(at: now, defaults: defaults)
+    XCTAssertFalse(AddRequest.take(at: now.addingTimeInterval(120), defaults: defaults), "stale")
+  }
+
   func testEachInstallWritesItsOwnFiles() {
     let folder = URL(filePath: "/tmp/Documents")
     let now = Fixtures.date("2026-12-07T12:00:00+05:00")

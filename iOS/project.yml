@@ -24,6 +24,7 @@ targets:
     platform: iOS
     sources:
       - path: Phone
+      - path: Shared
       - path: Assets.xcassets
       # The one parser the phone automation, `just reparse` and the Mac app also run.
       - path: ../../expenses-capture/parse.js
@@ -67,6 +68,8 @@ targets:
     platform: iOS
     sources:
       - path: ../Sources/ExpensesWidget
+      - path: Shared
+      - path: Widget/AddExpenseControl.swift
     info:
       path: Widget/Info.plist
       properties:

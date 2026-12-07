@@ -20,6 +20,7 @@ struct ExpensesPhoneApp: App {
 
 struct RootView: View {
   let model: PhoneModel
+  @Environment(\.scenePhase) private var phase
   @State private var importing = false
   @State private var imported: String?
   @State private var settingUp = false
@@ -64,5 +65,8 @@ struct RootView: View {
       Text(imported ?? "")
     }
     .refreshable { await model.refresh() }
+    // The Add Expense control asked (Control Center, Lock Screen, Action button).
+    .onAppear { if AddRequest.take() { model.feed.wantsAdd = true } }
+    .onChange(of: phase) { _, now in if now == .active, AddRequest.take() { model.feed.wantsAdd = true } }
   }
 }
