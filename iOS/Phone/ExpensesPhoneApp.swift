@@ -35,8 +35,10 @@ struct RootView: View {
       } footer: {
         Text("One automation in the Shortcuts app saves every bank notification.")
       }
-      Section("Statements") {
+      Section {
         Button("Import Statements…") { importing = true }
+      } header: {
+        Text("Statements")
       } footer: {
         Text("Kaspi Gold or Freedom Deposit Card statements, PDF in any language.")
       }
