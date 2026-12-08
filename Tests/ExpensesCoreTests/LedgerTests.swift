@@ -159,6 +159,26 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(Snapshot(pushes: pushes, now: now).updated, now)
   }
 
+  /// Log Payment's quick path: the saved line straight into the widget's snapshot, rules and
+  /// corrections applied; a bank repeat within a minute or a non-payment changes nothing.
+  func testASavedLineGoesStraightIntoTheSnapshot() throws {
+    let kaspi = { (time: String, body: String) in
+      #"{"time":"2026-12-07T\#(time)+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"\#(body)\nДоступно: 1 ₸"}"#
+    }
+    let edits = #"{"time":"2026-11-01T00:00:00+05:00","edit":"category","merchant":"COFFEE BOOM","value":"food"}"#
+    let first = try XCTUnwrap(Snapshot().adding(kaspi("12:00:00", "Покупка: 1 500 ₸\\nCOFFEE BOOM"), edits: edits, rules: "", rates: [:]))
+    XCTAssertEqual(first.payments.map(\.value), [1500])
+    XCTAssertEqual(first.payments.first?.category, "food", "corrections apply")
+    XCTAssertNil(first.adding(kaspi("12:00:30", "Покупка: 1 500 ₸\\nCOFFEE BOOM"), edits: edits, rules: "", rates: [:]),
+                 "the automation ran twice: one payment")
+    let second = try XCTUnwrap(first.adding(kaspi("12:05:00", "Покупка: 1 500 ₸\\nCOFFEE BOOM"), edits: edits, rules: "", rates: [:]))
+    XCTAssertEqual(second.payments.count, 2, "a real second coffee")
+    XCTAssertNil(first.adding(#"{"time":"2026-12-07T13:00:00+05:00","app":"Halyk","title":"Presale","subtitle":"","body":"Tickets"}"#,
+                              edits: "", rules: "", rates: [:]), "not a payment")
+    let typed = ManualEntry(what: "Lunch", category: "food", amount: 2000, date: Fixtures.date("2026-12-07T13:00:00+05:00")).line
+    XCTAssertEqual(first.adding(typed, edits: "", rules: "", rates: [:])?.payments.count, 2)
+  }
+
   func testFilesAreEveryDataAndEditsFileInTheContainer() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -239,6 +239,25 @@ public struct Snapshot: Codable, Equatable, Sendable {
     self.categories = categories
   }
 
+  /// This snapshot with one line just saved (Log Payment, a typed payment) worked out alone, so
+  /// the widget follows at once, before a whole read and even when the system stops the app ahead
+  /// of one. Rules and corrections apply; a payment already there, or a bank repeat of one within
+  /// a minute, changes nothing; statement folds and the rest come with the next read. nil: nothing
+  /// to show (not a payment, hidden, a repeat).
+  public func adding(_ line: String, edits: String, rules: String, rates: MonthlyRates, now: Date = .now) -> Snapshot? {
+    guard var push = Parser().reparse(line, edits: edits, rules: rules, now: now).first, push.isPayment, !push.isHidden,
+          let id = push.id, let date = push.date else { return nil }
+    let repeated = payments.contains { shown in
+      shown.id == id || (push.app != "Manual" && shown.app == push.app && shown.title == push.title && shown.subtitle == push.subtitle
+        && shown.body == push.body && abs((shown.date ?? .distantPast).timeIntervalSince(date)) < 60)
+    }
+    if repeated { return nil }
+    if base != Currency.tenge { push = Converter.convert([push], to: base, rates: rates).first ?? push }
+    var next = self
+    next.payments.append(push)
+    return next
+  }
+
   /// A snapshot written before subscriptions were handed over still reads.
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)

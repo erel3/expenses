@@ -34,6 +34,12 @@ public enum Library {
     }.joined(separator: "\n")
   }
 
+  /// The files' texts joined, as they are on this device now: no download asked for or waited on,
+  /// a file not there is left out. For an App Intent, which must never wait on iCloud.
+  public static func present(_ urls: [URL]) -> String {
+    urls.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+  }
+
   public static func coordinatedRead(_ file: URL, presenter: NSFilePresenter? = nil) throws -> String {
     var result: Result<String, Error> = .failure(CocoaError(.fileReadUnknown))
     var coordination: NSError?

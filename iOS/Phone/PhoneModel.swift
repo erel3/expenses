@@ -65,7 +65,7 @@ final class PhoneModel {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
       }
     }
-    await readNow()
+    await readOnce()
     return (reports + ["", MergeNote.summary(feed.report), "Settings → Statement Merge lists every match and drop."]).joined(separator: "\n")
   }
 
@@ -74,14 +74,48 @@ final class PhoneModel {
     if folder == nil {
       folder = await Task.detached { ICloud.documents }.value
     }
-    await readNow()
+    await readOnce()
     await notifying?.value
+  }
+
+  /// A line just saved (Log Payment, Log Expense) straight into the widget's snapshot, worked out
+  /// alone: the widget is right even if iOS stops the app before the whole read that follows.
+  /// Nothing here waits on iCloud or the network.
+  func show(saved line: String, rules: String, folder: URL) {
+    guard !feed.isSample else { return }
+    let shown = Snapshot.load(from: Store.snapshotURL)
+    let edits = Library.present(ICloud.files(in: folder).edits)
+    guard let next = shown.adding(line, edits: edits, rules: rules, rates: RateSource.cached(base: shown.base)) else { return }
+    guard (try? next.save(to: Store.snapshotURL)) != nil else { return }
+    WidgetCenter.shared.reloadAllTimelines()
   }
 
   /// Reads in the background (the Reader, off the main thread); the screen keeps what it shows
   /// until the new reading is there.
   func read() {
-    Task { await readNow() }
+    Task { await readOnce() }
+  }
+
+  /// Reads asked for while one runs (three notifications at once: a payment, its cashback, a
+  /// balance) make one more read after it, not one each.
+  @ObservationIgnored private var running: Task<Void, Never>?
+  @ObservationIgnored private var again = false
+
+  private func readOnce() async {
+    if let running {
+      again = true
+      await running.value
+      return
+    }
+    let task = Task {
+      repeat {
+        again = false
+        await readNow()
+      } while again
+    }
+    running = task
+    await task.value
+    running = nil
   }
 
   private func readNow() async {

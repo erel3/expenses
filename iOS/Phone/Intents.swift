@@ -4,8 +4,9 @@ import Foundation
 
 /// What the notification automation runs: Notification trigger (the bank apps, Run Immediately) →
 /// Dictionary {app, title, subtitle, body} from the trigger's input → this. The notification is
-/// saved as it came, in this install's data file, then the app reads again so the widget and the
-/// subscription reminders follow. Works while the phone is locked (checked 2026-12-07).
+/// saved as it came, in this install's data file, straight into the widget (`show(saved:)`), then
+/// the app reads again so the subscription reminders follow. Works while the phone is locked
+/// (checked 2026-12-07).
 struct LogPaymentIntent: AppIntent {
   static let title: LocalizedStringResource = "Log Payment"
   static let description = IntentDescription(
@@ -25,9 +26,11 @@ struct LogPaymentIntent: AppIntent {
     guard let folder = ICloud.documents else { throw LibraryError("Turn on iCloud Drive for Expenses") }
     let line = Capture.notificationLine(notification)
     // A security code (a Don't save rule, built-in or own) leaves no trace: not written, not read.
+    // The rules are read even when that waits on iCloud: a code must never slip past an own rule.
     let rules = (try? Library.read(ICloud.files(in: folder).rules)) ?? ""
     if !Parser.shouldSave(line, rules: rules) { return .result() }
     try ICloud.append(line, to: ICloud.dataFile(in: folder))
+    await PhoneModel.shared.show(saved: line, rules: rules, folder: folder)
     await PhoneModel.shared.refresh()
     return .result()
   }
@@ -58,6 +61,8 @@ struct LogExpenseIntent: AppIntent {
     guard let folder = ICloud.documents else { throw LibraryError("Turn on iCloud Drive for Expenses") }
     let entry = ManualEntry(what: what, category: category?.lowercased(), amount: amount)
     try ICloud.append(entry.line, to: ICloud.dataFile(in: folder))
+    let rules = Library.present(ICloud.files(in: folder).rules)
+    await PhoneModel.shared.show(saved: entry.line, rules: rules, folder: folder)
     await PhoneModel.shared.refresh()
     return .result()
   }
