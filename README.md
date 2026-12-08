@@ -1,29 +1,27 @@
 # Expenses
 
-What was spent, on the Mac (and later the iPhone): a widget with today's and this month's
-spending by category and the latest payments, and a window listing every payment.
+What was spent, on the iPhone and the Mac, read from the notifications your bank sends and the
+statements it issues. Nothing leaves your devices except through your own iCloud.
 
-It reads the payments [expenses-capture](https://github.com/Erel3/expenses-capture) collects:
-every bank push from the phone, appended by a Shortcuts automation to a JSON Lines file in
-iCloud Drive. The file is only ever read here; the phone is its one writer.
-
-- **Widget**, three sizes: today and this month; the month by category; the month with the latest
-  payments. It keeps itself right across midnight and month ends without the app.
-- **Window**: a month's payments by day with a category filter, and the raw pushes no parser
-  understood yet (ads, transfers, declined attempts), so a new format is visible at a glance.
-- **One parser**: the app runs expenses-capture's `parse.js` in JavaScriptCore, the same file the
-  phone runs, so both always agree.
-- Runs in the background to keep the widget current; the Dock icon shows only while the window is
-  open. Turn on *Open at Login* in the window's gear menu, or the widget stops updating after a restart.
+- **Capture**: a Shortcuts automation hands every bank notification to the app's Log Payment
+  action (works locked); statement PDFs (Kaspi Gold, Freedom; Russian, Kazakh or English) are
+  imported and replace the notifications for the days they cover, checked against the bank's
+  own totals.
+- **Payments**: by month and day, category chips, search over every month, a To Review card for
+  new shops and own-card questions; a payment opens with its shop's history.
+- **Categories, subscriptions, notifications**: spending per category, charges that repeat and
+  what comes next, every notification and the rule that read it (teach a rule for a new format).
+- **Widget** on both: today and this month, by category, the latest payments, the next charge.
+- **One parser** in Swift (`ExpensesParser`), the same on both devices; every correction is a
+  line appended to your iCloud, so the devices always agree.
 
 ## Build
 
-Requires Xcode (Swift 6), [just](https://github.com/casey/just), and expenses-capture checked out
-beside this repo (the expenses workspace does that).
+Requires Xcode (Swift 6) and [just](https://github.com/casey/just).
 
 ```sh
-just test      # unit and render tests (one compares the app's parsing with node's)
-just app       # signed dist/Expenses.app with the widget and parse.js inside
+just test      # unit, golden and render tests
+just app       # signed dist/Expenses.app with the widget inside
 just install   # replace /Applications/Expenses.app and register the widget
 ```
 
