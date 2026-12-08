@@ -38,6 +38,13 @@ final class PerfTests: XCTestCase {
     await time("search keystroke, an amount") { _ = index.search("1500") }
     await time("uncategorized") { _ = Ledger.uncategorized(reading.pushes) }
     await time("month totals") { _ = feed.totals(calendar: .current) }
+    // What a screen computed on every redraw before P5 (budget: a frame, 16 ms).
+    await time("redraw: payments count") { _ = Ledger.payments(feed.pushes).count }
+    await time("redraw: own-card question") { _ = Ledger.ownQuestions(feed.pushes).first }
+    let key = payments.last?.recurring ?? ""
+    await time("redraw: a shop's history") { _ = Ledger.history(feed.pushes, of: key) }
+    await time("redraw: notifications list") { _ = NotificationsView.notifications(feed) }
+    await time("redraw: a month") { _ = feed.pushes(in: Month(payments[0].date!, calendar: .current), calendar: .current) }
     let folder = FileManager.default.temporaryDirectory.appending(path: "perf-store-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     let store = try LocalStore(at: folder.appending(path: "expenses.sqlite"))
