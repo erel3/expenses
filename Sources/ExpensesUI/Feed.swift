@@ -7,15 +7,15 @@ import SwiftUI
 public final class Feed {
   public var pushes: [Push] {
     didSet {
-      index = nil
+      overviewCache = nil
       searchIndex = nil
     }
   }
   /// The search over every month, made on the first query after a read.
   @ObservationIgnored private var searchIndex: SearchIndex?
-  /// Pushes by month in one calendar's time zone, made once per read: a redraw then touches one
-  /// month, not every push (12 000 dates).
-  @ObservationIgnored private var index: (calendar: Calendar, months: [Month: [Push]])?
+  /// What the screens look up (months, totals, shops…), made once per read: by the app off the
+  /// main thread (`show(_:overview:)`), else here on first use.
+  @ObservationIgnored private var overviewCache: Overview?
   /// Why the last read failed, shown in the window's footer; nil when it worked.
   public var problem: String?
   public var updated: Date?
@@ -29,7 +29,9 @@ public final class Feed {
   /// Merchants charged on a regular interval (the parser's `subscriptions`), coming next first.
   public var subscriptions: [Subscription] = []
   /// Every push as captured, newest first (the parser's `captured`): the Notifications tab.
-  public var captured: [Push] = []
+  public var captured: [Push] = [] {
+    didSet { overviewCache = nil }
+  }
   /// What became of each captured notification, by id: worked out once per read.
   public var uses: [String: Ledger.Use] = [:]
   /// A read is running (the first one at launch shows a loader while nothing is cached).
@@ -73,22 +75,32 @@ public final class Feed {
 
   /// Every push of a month (payments, hidden ones, greyed ones: the caller filters).
   public func pushes(in month: Month, calendar: Calendar) -> [Push] {
-    months(calendar)[month] ?? []
+    overview(calendar).months[month] ?? []
   }
 
   /// What was spent each month, for the month picker.
-  public func totals(calendar: Calendar) -> [Month: Double] {
-    months(calendar).compactMapValues { pushes in
-      let payments = Ledger.payments(pushes)
-      return payments.isEmpty ? nil : Ledger.total(payments)
-    }
+  public func totals(calendar: Calendar) -> [Month: Double] { overview(calendar).totals }
+
+  /// What was spent in a category each month.
+  public func categoryMonths(_ name: String, calendar: Calendar) -> [Month: Double] {
+    overview(calendar).categoryMonths[name] ?? [:]
   }
 
-  private func months(_ calendar: Calendar) -> [Month: [Push]] {
-    if let index, index.calendar == calendar { return index.months }
-    let months = Dictionary(grouping: pushes.filter { $0.date != nil }) { Month($0.date!, calendar: calendar) }
-    index = (calendar, months)
-    return months
+  /// Payments that count, every month.
+  public var paymentCount: Int { overview().paymentCount }
+  /// A shop's counted payments, newest first (`Ledger.history`).
+  public func history(of key: String) -> [Push] { overview().shops[key] ?? [] }
+  public var ownQuestions: [OwnQuestion] { overview().ownQuestions }
+  public var uncategorized: [Ledger.Shop] { overview().uncategorized }
+  /// The captured bank notifications, newest first (typed payments left out).
+  public var notifications: [Push] { overview().notifications }
+
+  /// The overview in `calendar`; nil: whichever one is made (the screens share one calendar).
+  func overview(_ calendar: Calendar? = nil) -> Overview {
+    if let overviewCache, calendar == nil || overviewCache.calendar == calendar { return overviewCache }
+    let made = Overview(pushes: pushes, captured: captured, calendar: calendar ?? .current)
+    overviewCache = made
+    return made
   }
 
   /// Shops and payments of every month holding `query` (the search field).
@@ -125,13 +137,14 @@ public final class Feed {
     }
   }
 
-  /// What a read worked out (or the cache of the last one).
-  public func show(_ reading: Reading) {
+  /// What a read worked out (or what the store kept of the last one). `overview`: made from this
+  /// reading off the main thread (`Overview(reading)`); nil: made here on first use.
+  public func show(_ reading: Reading, overview: Overview? = nil) {
     guard !isSample else { return }
-    display(reading)
+    display(reading, overview: overview)
   }
 
-  func display(_ reading: Reading) {
+  func display(_ reading: Reading, overview: Overview? = nil) {
     pushes = reading.pushes
     captured = reading.captured
     subscriptions = reading.subscriptions
@@ -144,6 +157,7 @@ public final class Feed {
     Money.code = reading.base
     categoryList = reading.categories
     uses = reading.uses
+    overviewCache = overview
     // The search index off the main thread, ready before the first keystroke as a rule (a query
     // typed sooner makes it there).
     let pushes = reading.pushes

@@ -21,10 +21,9 @@ struct CategoriesView: View {
   }
 
   var body: some View {
-    let payments = Ledger.payments(feed.pushes)
-    let shown = Ledger.inMonth(payments, month, calendar: calendar)
+    let shown = Ledger.payments(feed.pushes(in: month, calendar: calendar))
     let totals = Dictionary(uniqueKeysWithValues: Ledger.byCategory(shown).map { ($0.category, $0) })
-    let before = Dictionary(uniqueKeysWithValues: Ledger.byCategory(Ledger.inMonth(payments, month.previous, calendar: calendar))
+    let before = Dictionary(uniqueKeysWithValues: Ledger.byCategory(Ledger.payments(feed.pushes(in: month.previous, calendar: calendar)))
       .map { ($0.category, $0.value) })
     let all = Ledger.total(shown)
     let named = feed.categoryList.filter { $0.name != "other" }
@@ -120,10 +119,9 @@ struct CategoryView: View {
   @State private var suggesting = false
 
   var body: some View {
-    let mine = Ledger.payments(feed.pushes).filter { $0.shownCategory == name }
-    let byMonth = Ledger.byMonth(mine, calendar: calendar)
+    let byMonth = feed.categoryMonths(name, calendar: calendar)
     let year = (0..<12).reversed().map { back in (0..<back).reduce(month) { m, _ in m.previous } }
-    let inMonth = Ledger.inMonth(mine, month, calendar: calendar)
+    let inMonth = Ledger.payments(feed.pushes(in: month, calendar: calendar)).filter { $0.shownCategory == name }
     let shops = Ledger.shops(inMonth)
     let loose = Ledger.newestFirst(inMonth.filter { $0.kind != nil || ($0.recurring ?? "").isEmpty })
     let style = CategoryStyle(name, look: feed.looks[name])
@@ -142,7 +140,7 @@ struct CategoryView: View {
         Text("\(Dates.monthName(month, calendar: calendar)): \(Money.text(Ledger.total(inMonth)))")
       }
       if name == "other", ModelSuggestion.isAvailable {
-        let open = Ledger.uncategorized(feed.pushes).count
+        let open = feed.uncategorized.count
         if open > 0 {
           Section {
             Button("Suggest Categories…") { suggesting = true }

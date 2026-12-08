@@ -12,7 +12,7 @@ struct NotificationsView: View {
   @State private var deletingApp: String?
 
   /// The notifications, not the payments typed in by hand.
-  static func notifications(_ feed: Feed) -> [Push] { feed.captured.filter { $0.app != "Manual" } }
+  static func notifications(_ feed: Feed) -> [Push] { feed.notifications }
 
   /// What no rule took and nobody looked at: the tab's badge.
   @MainActor static func notHandled(_ feed: Feed) -> [Push] {

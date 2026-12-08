@@ -158,7 +158,9 @@ final class PhoneModel {
     }
     feed.updated = .now
     if let reading = outcome.reading {
-      feed.show(reading)
+      // What the screens look up, made here off the main thread (seconds' worth at 20 years).
+      let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value
+      feed.show(reading, overview: overview)
       feed.teacher = Teacher(loaded: outcome.loaded)
       keep(reading)
     } else if feed.teacher == nil {

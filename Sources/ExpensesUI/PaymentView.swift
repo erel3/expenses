@@ -74,7 +74,7 @@ struct PaymentView: View {
   var body: some View {
     let push = push
     let key = Feed.shopKey(push)
-    let shop = key.map { Ledger.history(feed.pushes, of: $0) } ?? []
+    let shop = key.map { feed.history(of: $0) } ?? []
     Form {
       Section {
         VStack(alignment: .leading, spacing: 6) {
@@ -223,7 +223,7 @@ struct ShopView: View {
   let calendar: Calendar
 
   var body: some View {
-    let payments = Ledger.history(feed.pushes, of: key)
+    let payments = feed.history(of: key)
     let name = payments.first?.merchant ?? key
     let dates = payments.compactMap(\.date)
     let day = Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()

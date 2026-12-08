@@ -159,6 +159,31 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(Snapshot(pushes: pushes, now: now).updated, now)
   }
 
+  /// The overview the screens look up gives what the Ledger scans over every push give.
+  func testTheOverviewGivesWhatTheScansGive() async throws {
+    let history = History(years: 2, notesPerMonth: 120, statementYears: 1, shops: 60)
+    let reading = await Reader().read(Loaded(data: history.data, edits: history.editsText))
+    let calendar = Calendar(identifier: .gregorian)
+    let overview = Overview(reading, calendar: calendar)
+    let payments = Ledger.payments(reading.pushes)
+    XCTAssertGreaterThan(payments.count, 1000)
+    XCTAssertEqual(overview.paymentCount, payments.count)
+    XCTAssertEqual(overview.totals, Dictionary(grouping: reading.pushes.filter { $0.date != nil }) { Month($0.date!, calendar: calendar) }
+      .compactMapValues { list in Ledger.payments(list).isEmpty ? nil : Ledger.total(Ledger.payments(list)) })
+    for month in overview.months.keys {
+      XCTAssertEqual(Ledger.payments(overview.months[month] ?? []), Ledger.inMonth(payments, month, calendar: calendar))
+    }
+    for name in Set(payments.map(\.shownCategory)) {
+      XCTAssertEqual(overview.categoryMonths[name], Ledger.byMonth(payments.filter { $0.shownCategory == name }, calendar: calendar))
+    }
+    for key in Set(payments.compactMap(\.recurring)) {
+      XCTAssertEqual(overview.shops[key] ?? [], Ledger.history(reading.pushes, of: key), key)
+    }
+    XCTAssertEqual(overview.uncategorized, Ledger.uncategorized(reading.pushes))
+    XCTAssertEqual(overview.ownQuestions, Ledger.ownQuestions(reading.pushes))
+    XCTAssertEqual(overview.notifications, reading.captured.filter { $0.app != "Manual" })
+  }
+
   /// Log Payment's quick path: the saved line straight into the widget's snapshot, rules and
   /// corrections applied; a bank repeat within a minute or a non-payment changes nothing.
   func testASavedLineGoesStraightIntoTheSnapshot() throws {

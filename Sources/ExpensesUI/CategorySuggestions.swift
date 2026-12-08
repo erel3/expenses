@@ -153,7 +153,7 @@ struct CategorySuggestionsView: View {
         // Once per sheet: the task runs again each time a shop's screen is closed, and a list
         // built anew (applied shops gone, skipped ones last) put other shops under the same page.
         guard !loaded else { return }
-        shops = CategorySuggestions.order(Ledger.uncategorized(feed.pushes), skipped: skipped)
+        shops = CategorySuggestions.order(feed.uncategorized, skipped: skipped)
         examples = CategorySuggestions.examples(feed.pushes)
         loaded = true
       }

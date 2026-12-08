@@ -164,7 +164,7 @@ public struct ExpensesView<Settings: View>: View {
           status
           if feed.isSample { SampleBanner(feed: feed) }
           // One card at a time, the most money first; every answer is a correction like any other.
-          if feed.canCorrect, let question = Ledger.ownQuestions(feed.pushes).first {
+          if feed.canCorrect, let question = feed.ownQuestions.first {
             ownQuestion(question)
           }
         }
@@ -431,7 +431,7 @@ public struct ExpensesView<Settings: View>: View {
     }
     .listStyle(.inset)
     .sheet(item: $history) { sub in
-      SubscriptionHistory(sub: sub, payments: Ledger.history(feed.pushes, of: sub.key), now: now, calendar: calendar)
+      SubscriptionHistory(sub: sub, payments: feed.history(of: sub.key), now: now, calendar: calendar)
     }
   }
 
@@ -477,7 +477,7 @@ public struct ExpensesView<Settings: View>: View {
       } else if feed.isReading {
         Label("Reading…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
       } else if let updated = feed.updated {
-        Text("Read \(updated.formatted(date: .omitted, time: .shortened)) · \(Ledger.payments(feed.pushes).count) payments")
+        Text("Read \(updated.formatted(date: .omitted, time: .shortened)) · \(feed.paymentCount) payments")
           .foregroundStyle(.secondary)
       }
     }
