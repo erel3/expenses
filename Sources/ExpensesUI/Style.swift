@@ -22,6 +22,12 @@ public enum Money {
     return "This month: \(Money.text(Ledger.total(month), code: base))." + (top.isEmpty ? "" : " \(top.joined(separator: ", ")).")
   }
 
+  /// What was typed as an amount: "1 500,5" or "1500.5" (spaces of any kind dropped, a comma as
+  /// the decimal point); nil when it is no number.
+  public static func amount(_ text: String) -> Double? {
+    Double(text.filter { !$0.isWhitespace }.replacingOccurrences(of: ",", with: "."))
+  }
+
   /// Whole units (kopecks only add noise to a total), cents under 100 of a currency that has them
   /// worth counting: $4.50 is not $5. `code` nil: the base; "KZT" for amounts the parser gave in tenge.
   public static func text(_ value: Double, code: String? = nil) -> String {
@@ -133,14 +139,21 @@ struct CategoryIcon: View {
   let category: String
   var size: CGFloat = 26
   @Environment(\.categoryLooks) private var looks
+  /// Grows with the text size, as far as half again (rows keep their shape at the largest sizes).
+  @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
   var body: some View {
     let style = CategoryStyle(category, look: looks[category])
+    let side = size * min(scale, 1.5)
     Image(systemName: style.symbol)
-      .font(.system(size: size * 0.45, weight: .semibold))
+      .font(.system(size: side * 0.45, weight: .semibold))
       .foregroundStyle(.white)
-      .frame(width: size, height: size)
+      .contentTransition(.symbolEffect(.replace))
+      .frame(width: side, height: side)
       .background(Circle().fill(style.color.gradient))
+      .animation(.snappy, value: category)
+      .accessibilityElement()
+      .accessibilityLabel(category.capitalized)
   }
 }
 

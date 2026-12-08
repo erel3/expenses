@@ -174,7 +174,7 @@ struct CategoryView: View {
       }
       if !loose.isEmpty {
         Section("Other payments") {
-          ForEach(loose, id: \.self) { push in
+          ForEach(loose, id: \.rowKey) { push in
             NavigationLink {
               PaymentView(feed: feed, original: push, now: now, calendar: calendar)
             } label: {

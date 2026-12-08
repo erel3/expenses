@@ -144,10 +144,9 @@ final class Monitor {
       return
     }
     feed.updated = .now
-    guard !outcome.files.data.isEmpty else {
-      feed.problem = "No payments yet: add one, or set up automatic capture on the iPhone"
-      return
-    }
+    // Nothing captured yet is no problem: Payments says what to do.
+    feed.problem = nil
+    guard !outcome.files.data.isEmpty else { return }
     if let reading = outcome.reading {
       // What the screens look up, made here off the main thread (seconds' worth at 20 years).
       let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value

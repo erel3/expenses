@@ -32,7 +32,7 @@ struct RecentlyDeletedView: View {
   let calendar: Calendar
 
   var body: some View {
-    List(feed.deleted, id: \.self) { push in
+    List(feed.deleted, id: \.rowKey) { push in
       HStack(alignment: .firstTextBaseline) {
         VStack(alignment: .leading, spacing: 2) {
           Text(push.merchant ?? push.title ?? push.app ?? "").lineLimit(2)

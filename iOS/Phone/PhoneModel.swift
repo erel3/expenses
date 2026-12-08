@@ -175,7 +175,8 @@ final class PhoneModel {
     } else if feed.teacher == nil {
       feed.teacher = Teacher(loaded: outcome.loaded)
     }
-    feed.problem = outcome.files.data.isEmpty ? "No payments yet: add one, or set up automatic capture" : nil
+    // Nothing captured yet is no problem: Payments says what to do.
+    feed.problem = nil
     handToWidget(feed.pushes)
     notify()
   }

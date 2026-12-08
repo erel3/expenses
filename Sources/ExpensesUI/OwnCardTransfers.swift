@@ -25,7 +25,7 @@ struct OwnCardTransfers: View {
         }
       }
       Section("\(transfers.count) transfers · \(Money.text(question.value))") {
-        ForEach(transfers, id: \.self) { push in
+        ForEach(transfers, id: \.rowKey) { push in
           NavigationLink {
             PaymentView(feed: feed, original: push, now: now, calendar: calendar)
           } label: {

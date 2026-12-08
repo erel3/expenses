@@ -236,7 +236,7 @@ final class RenderTests: XCTestCase {
     XCTAssertEqual(CaptureSetupView(feed: onboarding, now: Self.now).sample?.id, "kaspi-purchase")
     try renderWindow(CaptureSetupView(feed: onboarding, now: Self.now), name: "capture-setup")
     try renderWindow(CaptureSetupView(feed: Feed(), now: Self.now), name: "capture-setup-waiting")
-    let empty = Feed(problem: "No payments yet: add one, or set up automatic capture")
+    let empty = Feed()
     try renderWindow(ExpensesView(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }
 

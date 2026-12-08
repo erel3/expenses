@@ -64,11 +64,9 @@ struct PaymentView: View {
   let now: Date
   let calendar: Calendar
   @Environment(\.dismiss) private var dismiss
-  /// A new category being typed; true when for every payment of the shop.
-  @State private var naming: Bool?
-  @State private var newCategory = ""
+  /// The payment a new category is being typed for.
+  @State private var naming: Push?
   @State private var fixing: Push?
-  @State private var amountText = ""
   @State private var deleting: Push?
   @State private var dropping: Subscription?
 
@@ -117,27 +115,17 @@ struct PaymentView: View {
     .toolbar {
       if canChange {
         ToolbarItem(placement: .primaryAction) {
-          Menu { actions(push, key: key, subscription: subscription) } label: { Label("Change", systemImage: "ellipsis.circle") }
+          Menu {
+            PaymentActions(feed: feed, push: push, naming: $naming, fixing: $fixing, deleting: $deleting, dropping: $dropping)
+          } label: {
+            Label("Change", systemImage: "ellipsis")
+          }
         }
       }
     }
-    .alert("New category", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-      TextField("Name, e.g. health", text: $newCategory)
-      Button("Cancel", role: .cancel) { naming = nil }
-      Button("This Payment") { saveNew(everyPayment: false) }
-      if naming == true { Button("Every Payment of This Shop") { saveNew(everyPayment: true) } }
-    }
-    .alert("Fix amount", isPresented: Binding(get: { fixing != nil }, set: { if !$0 { fixing = nil } })) {
-      TextField("Tenge", text: $amountText)
-      Button("Cancel", role: .cancel) { fixing = nil }
-      Button("Save") {
-        let value = Double(amountText.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: "."))
-        if let fixing, let id = fixing.id, let value { feed.apply(.amount(id: id, value: value)) }
-        fixing = nil
-      }
-    } message: {
-      Text("\(name): \(Money.text(push.value ?? 0)) now")
-    }
+    .sensoryFeedback(.success, trigger: push.shownCategory)
+    .newCategoryAlert($naming, feed: feed)
+    .fixAmountAlert($fixing, feed: feed)
     .deleteConfirmation($deleting, feed: feed)
     .notSubscriptionConfirmation($dropping, feed: feed)
     // Deleted: nothing left to show.
@@ -162,6 +150,8 @@ struct PaymentView: View {
       HStack(alignment: .firstTextBaseline) {
         Text(push.isMoneyIn ? "+" + Money.text(push.value ?? 0) : Money.text(push.value ?? 0))
           .font(.largeTitle.bold().monospacedDigit())
+          .contentTransition(.numericText(value: push.value ?? 0))
+          .animation(.snappy, value: push.value)
           .strikethrough(push.isHidden)
         if let original = Money.original(push) {
           Text(original).font(.title3.monospacedDigit()).foregroundStyle(.secondary)
@@ -183,10 +173,7 @@ struct PaymentView: View {
         if key != nil {
           Menu("Every Payment of This Shop") { categoryChoices(current) { feed.setCategory($0, of: push, everyPayment: true) } }
         }
-        Button("New Category…") {
-          newCategory = ""
-          naming = key != nil
-        }
+        Button("New Category…", systemImage: "plus") { naming = push }
       } label: {
         LabeledContent("Category") { shown }
       }
@@ -229,46 +216,6 @@ struct PaymentView: View {
     } header: {
       Text("At this shop")
     }
-  }
-
-  /// The ⋯ menu: everything that changes the payment besides its category.
-  @ViewBuilder
-  private func actions(_ push: Push, key: String?, subscription: Subscription?) -> some View {
-    if push.amount != nil {
-      Button("Fix Amount…", systemImage: "pencil") {
-        amountText = String(Int((push.value ?? 0).rounded()))
-        fixing = push
-      }
-    }
-    if let id = push.id {
-      if push.isHidden {
-        Button("Unhide", systemImage: "eye") { feed.apply(.unhide(id: id)) }
-      } else {
-        Button("Hide (Not Counted)", systemImage: "eye.slash") { feed.apply(.hide(id: id)) }
-      }
-    }
-    if let key, push.amount != nil, push.kind == nil {
-      if let subscription {
-        Button("Not a Subscription…", systemImage: "repeat") { dropping = subscription }
-      } else {
-        Button("Mark as Subscription", systemImage: "repeat") { feed.apply(.subscription(merchant: key, yes: true)) }
-      }
-    }
-    if push.transfer == true, let card = push.ownKey {
-      if push.kind == "own" {
-        Button("Not My Own Account (Spending)", systemImage: "person") { feed.apply(.notOwn(value: card)) }
-      } else {
-        Button("My Own Account (Not Spending)", systemImage: "person.crop.circle.badge.checkmark") { feed.apply(.own(value: card)) }
-      }
-    }
-    Divider()
-    Button("Delete…", systemImage: "trash", role: .destructive) { deleting = push }
-  }
-
-  private func saveNew(everyPayment: Bool) {
-    let value = newCategory.trimmingCharacters(in: .whitespaces).lowercased()
-    if !value.isEmpty { feed.setCategory(value, of: push, everyPayment: everyPayment) }
-    naming = nil
   }
 
   private func status(_ push: Push) -> String? {
@@ -323,7 +270,7 @@ struct ShopView: View {
         if feed.canCorrect { Text("For every payment of this shop, past and future.") }
       }
       Section("Payments") {
-        ForEach(payments, id: \.self) { push in
+        ForEach(payments, id: \.rowKey) { push in
           NavigationLink {
             PaymentView(feed: feed, original: push, now: now, calendar: calendar)
           } label: {

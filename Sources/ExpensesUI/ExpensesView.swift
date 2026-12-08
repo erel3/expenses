@@ -23,18 +23,13 @@ public struct ExpensesView<Settings: View>: View {
   @State private var droppingSubscription: Subscription?
   /// Search shows the 20 shops that spent most until asked for all.
   @State private var allShops = false
-  /// The payment (and scope) a new category is being typed for.
-  @State private var naming: Naming?
-  @State private var newCategory = ""
-  /// The payment whose tenge is being corrected.
+  /// The payment a new category is being typed for (a row's long press).
+  @State private var naming: Push?
+  /// The payment whose amount is being corrected.
   @State private var fixing: Push?
   @State private var deleting: Push?
-  @State private var amountText = ""
-
-  struct Naming {
-    let push: Push
-    let everyPayment: Bool
-  }
+  /// A payment's subscription about to be dropped from its long press, waiting for confirmation.
+  @State private var droppingFromPayment: Subscription?
 
   enum Page { case payments, categories, subscriptions, notifications, settings }
 
@@ -164,7 +159,13 @@ public struct ExpensesView<Settings: View>: View {
           HStack(alignment: .firstTextBaseline) {
             MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
             Spacer()
-            Text(Money.text(Ledger.total(shown))).font(.title.bold().monospacedDigit())
+            let total = Ledger.total(shown)
+            Text(Money.text(total)).font(.title.bold().monospacedDigit())
+              .contentTransition(.numericText(value: total))
+              .animation(.snappy, value: total)
+          }
+          if let pace = pace(Ledger.total(category.map { picked in inMonth.filter { $0.shownCategory == picked } } ?? inMonth)) {
+            Text(pace).font(.caption).foregroundStyle(.secondary)
           }
           FlowLayout(spacing: 8) {
             ForEach(totals, id: \.category) { total in chip(total) }
@@ -186,6 +187,17 @@ public struct ExpensesView<Settings: View>: View {
       if shown.isEmpty, feed.isReading, feed.pushes.isEmpty {
         // The first read, nothing cached yet: seconds on an iPhone.
         ProgressView("Reading payments…").frame(maxWidth: .infinity).padding(.vertical, 40).listRowSeparator(.hidden)
+      } else if feed.pushes.isEmpty, !feed.isSample {
+        // A new install: what to do, not a month with nothing in it.
+        ContentUnavailableView {
+          Label("No payments yet", systemImage: "creditcard")
+        } description: {
+          Text("Payments show up here once your bank's notifications are captured or a statement is imported (Settings).")
+        } actions: {
+          if feed.add != nil { Button("Add Expense") { adding = true } }
+          Button("Open Settings") { tab = .settings }
+        }
+        .listRowSeparator(.hidden)
       } else if shown.isEmpty {
         ContentUnavailableView("No payments", systemImage: "creditcard",
                                description: Text("Nothing was spent in \(Dates.monthName(month, calendar: calendar)) yet."))
@@ -193,16 +205,20 @@ public struct ExpensesView<Settings: View>: View {
       }
       ForEach(Ledger.byDay(shown, calendar: calendar), id: \.start) { day in
         Section {
-          // Identified by the push itself: offsets repeat from one day section to the next, and List
-          // then reused another day's row (seen in the render test).
+          // Identified by the payment's id: offsets repeat from one day section to the next, and List
+          // then reused another day's row (seen in the render test); the whole value changes with a
+          // correction, which took the row out and closed the payment open from it.
           // A tap opens the payment (category, its shop, corrections); the long press stays a shortcut.
-          ForEach(day.payments, id: \.self) { push in
+          ForEach(day.payments, id: \.rowKey) { push in
             NavigationLink {
               PaymentView(feed: feed, original: push, now: now, calendar: calendar)
             } label: {
               row(push)
             }
-            .contextMenu { corrections(push) }
+            .contextMenu {
+              PaymentActions(feed: feed, push: push, categories: true, naming: $naming, fixing: $fixing,
+                             deleting: $deleting, dropping: $droppingFromPayment)
+            }
           }
         } header: {
           HStack {
@@ -215,29 +231,33 @@ public struct ExpensesView<Settings: View>: View {
     }
     .listStyle(.inset)
     .onChange(of: month) { category = nil }
-    .alert("New category", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-      TextField("Name, e.g. health", text: $newCategory)
-      Button("Cancel", role: .cancel) { naming = nil }
-      Button("Save") {
-        let name = newCategory.trimmingCharacters(in: .whitespaces).lowercased()
-        if let naming, !name.isEmpty { setCategory(name, of: naming.push, everyPayment: naming.everyPayment) }
-        naming = nil
-      }
-    } message: {
-      Text(naming.map { $0.everyPayment ? "For every \(merchantName($0.push)) payment" : "For this payment only" } ?? "")
-    }
+    .sensoryFeedback(.selection, trigger: month)
+    .sensoryFeedback(.selection, trigger: category)
+    .newCategoryAlert($naming, feed: feed)
+    .fixAmountAlert($fixing, feed: feed)
     .deleteConfirmation($deleting, feed: feed)
-    .alert("Fix amount", isPresented: Binding(get: { fixing != nil }, set: { if !$0 { fixing = nil } })) {
-      TextField("Tenge", text: $amountText)
-      Button("Cancel", role: .cancel) { fixing = nil }
-      Button("Save") {
-        let value = Double(amountText.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: "."))
-        if let fixing, let id = fixing.id, let value { feed.apply(.amount(id: id, value: value)) }
-        fixing = nil
-      }
-    } message: {
-      Text(fixing.map { "\(merchantName($0)): \(Money.text($0.value ?? 0)) now" } ?? "")
+    .notSubscriptionConfirmation($droppingFromPayment, feed: feed)
+  }
+
+  /// "12% less than by this day last month" for the month going on; a past month against the
+  /// whole month before it. The category picked counts on both sides; nothing when either is 0.
+  private func pace(_ spent: Double) -> String? {
+    let current = Month(now, calendar: calendar)
+    guard month <= current else { return nil }
+    var before = Ledger.payments(feed.pushes(in: month.previous, calendar: calendar))
+    if let category { before = before.filter { $0.shownCategory == category } }
+    let ongoing = month == current
+    if ongoing {
+      let day = calendar.component(.day, from: now)
+      before = before.filter { $0.date.map { calendar.component(.day, from: $0) <= day } ?? false }
     }
+    let then = Ledger.total(before)
+    guard then > 0, spent > 0 else { return nil }
+    let change = spent / then - 1
+    let than = ongoing ? "by this day last month" : "in \(Dates.shortMonth(month.previous, calendar: calendar))"
+    guard abs(change) >= 0.01 else { return "About the same as \(than)" }
+    let percent = abs(change).formatted(.percent.precision(.fractionLength(0)))
+    return "\(percent) \(change < 0 ? "less" : "more") than \(than)"
   }
 
   /// What the search field found in every month: shops first (each opens its payments), then
@@ -270,7 +290,7 @@ public struct ExpensesView<Settings: View>: View {
       }
       if !found.payments.isEmpty {
         Section {
-          ForEach(found.payments, id: \.self) { push in
+          ForEach(found.payments, id: \.rowKey) { push in
             NavigationLink {
               PaymentView(feed: feed, original: push, now: now, calendar: calendar)
             } label: {
@@ -322,71 +342,10 @@ public struct ExpensesView<Settings: View>: View {
     .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
   }
 
-  // MARK: Corrections
-
-  private func merchantName(_ push: Push) -> String {
-    push.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? push.title
-  }
-
-  private func setCategory(_ value: String, of push: Push, everyPayment: Bool) {
-    feed.setCategory(value, of: push, everyPayment: everyPayment)
-  }
-
-  /// Right click on the Mac, a long press on the iPhone. Nothing captured is ever changed: each
-  /// choice is a correction line, hiding included (undone by Unhide).
-  @ViewBuilder
-  private func corrections(_ push: Push) -> some View {
-    if feed.canCorrect, push.id != nil {
-      ForEach([false, true], id: \.self) { every in
-        if !every || !(push.merchant ?? "").isEmpty {
-          Menu(every ? "Category for every \(merchantName(push))" : "Category for this payment") {
-            ForEach(feed.categories, id: \.self) { name in
-              Button {
-                setCategory(name, of: push, everyPayment: every)
-              } label: {
-                if name == push.shownCategory { Label(name.capitalized, systemImage: "checkmark") } else { Text(name.capitalized) }
-              }
-            }
-            Divider()
-            Button("New category…") {
-              newCategory = ""
-              naming = Naming(push: push, everyPayment: every)
-            }
-          }
-        }
-      }
-      if push.transfer == true, let key = push.ownKey {
-        if push.kind == "own" {
-          Button("Not my own account (spending)") { feed.apply(.notOwn(value: key)) }
-        } else {
-          Button("My own account (not spending)") { feed.apply(.own(value: key)) }
-        }
-      }
-      if let key = push.recurring, !key.isEmpty {
-        if feed.subscriptions.contains(where: { $0.key == key }) {
-          Button("Not a subscription") { feed.apply(.subscription(merchant: key, yes: false)) }
-        } else {
-          Button("A subscription") { feed.apply(.subscription(merchant: key, yes: true)) }
-        }
-      }
-      Button("Fix amount…") {
-        amountText = String(Int((push.value ?? 0).rounded()))
-        fixing = push
-      }
-      Divider()
-      if push.isHidden {
-        Button("Unhide") { if let id = push.id { feed.apply(.unhide(id: id)) } }
-      } else {
-        Button("Hide") { if let id = push.id { feed.apply(.hide(id: id)) } }
-      }
-      Button("Delete…", role: .destructive) { deleting = push }
-    }
-  }
-
   private func chip(_ total: CategoryTotal) -> some View {
     let picked = category == total.category
     return Button {
-      category = picked ? nil : total.category
+      withAnimation(.snappy) { category = picked ? nil : total.category }
     } label: {
       HStack(spacing: 6) {
         CategoryIcon(category: total.category, size: 18)
@@ -399,6 +358,8 @@ public struct ExpensesView<Settings: View>: View {
       .overlay(Capsule().strokeBorder(picked ? CategoryStyle(total.category, look: feed.looks[total.category]).color : .clear))
     }
     .buttonStyle(.plain)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(picked ? .isSelected : [])
   }
 
   private func row(_ push: Push) -> some View {
@@ -413,10 +374,13 @@ public struct ExpensesView<Settings: View>: View {
         HStack(spacing: 4) {
           if push.isEdited {
             Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary).help("Corrected in the app")
+              .accessibilityLabel("Corrected")
           }
           Text(push.isMoneyIn ? "+" + Money.text(push.value ?? 0) : Money.text(push.value ?? 0)).monospacedDigit()
             .strikethrough(push.isHidden)
             .foregroundStyle((push.value ?? 0) < 0 || push.kind == "income" ? .green : .primary)
+            // Green is not read aloud: a refund says so.
+            .accessibilityLabel((push.value ?? 0) < 0 ? "Refund \(Money.text(-(push.value ?? 0)))" : Money.text(push.value ?? 0))
         }
         if let original = Money.original(push) {
           Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -518,6 +482,7 @@ public struct ExpensesView<Settings: View>: View {
         Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
       } else if feed.isReading {
         Label("Reading…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
+          .symbolEffect(.rotate, isActive: feed.isReading)
       } else if let updated = feed.updated {
         Text("Read \(updated.formatted(date: .omitted, time: .shortened)) · \(feed.paymentCount) payments")
           .foregroundStyle(.secondary)
@@ -638,7 +603,7 @@ struct MonthPicker: View {
 
   var body: some View {
     HStack(spacing: 4) {
-      Button { month = month.previous } label: { Image(systemName: "chevron.left") }
+      Button { month = month.previous } label: { Label("Previous Month", systemImage: "chevron.left").labelStyle(.iconOnly) }
         .disabled(month <= first)
       Button {
         year = month.year
@@ -649,7 +614,7 @@ struct MonthPicker: View {
       .popover(isPresented: $open) {
         grid.padding(14).presentationCompactAdaptation(.popover)
       }
-      Button { month = month.next } label: { Image(systemName: "chevron.right") }
+      Button { month = month.next } label: { Label("Next Month", systemImage: "chevron.right").labelStyle(.iconOnly) }
         .disabled(month >= current)
     }
     .buttonStyle(.borderless)

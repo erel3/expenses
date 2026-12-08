@@ -94,6 +94,10 @@ public struct Push: Codable, Hashable, Sendable {
   public var date: Date? { Push.parseTime(time) }
 
   /// The category to show and group by: the parser leaves unknown merchants with "".
+  /// What a list row is known by: the id, which a correction never moves (the whole value would:
+  /// a row whose category changed was taken out and put back, and the payment open from it closed).
+  public var rowKey: String { id ?? "\(time)|\(app)|\(title)|\(body)" }
+
   public var shownCategory: String { (category ?? "").isEmpty ? "other" : category! }
 
   public static func parseTime(_ text: String) -> Date? {

@@ -19,8 +19,7 @@ public struct AddExpenseView: View {
 
   /// "1 500,5" or "1500.5": spaces dropped, a comma as the decimal point.
   var value: Double? {
-    Double(amount.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{00A0}", with: "")
-      .replacingOccurrences(of: ",", with: "."))
+    Money.amount(amount)
   }
 
   public var body: some View {
@@ -28,7 +27,7 @@ public struct AddExpenseView: View {
       Form {
         TextField("Amount, ₸", text: $amount)
           #if os(iOS)
-          .keyboardType(.numbersAndPunctuation)
+          .keyboardType(.decimalPad)
           #endif
         TextField("What was it", text: $what)
         Picker("Category", selection: $category) {
