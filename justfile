@@ -184,19 +184,7 @@ clean:
 
 # Generate iOS/Expenses.xcodeproj from iOS/project.yml (XcodeGen; the project is not committed)
 ios-project:
-  @[ -f ".build/ios/Handle Payment.shortcut" ] || just _automation
   cd iOS && xcodegen generate --quiet
-
-# The ready automation the iPhone app ships (CaptureSetupView.automationFile): iOS/Handle Payment.plist
-# (the owner's "Handle Payment", nothing personal) signed for anyone by the Shortcuts CLI. Apple's
-# certificate lasts about 13 months, so every App Store build signs it afresh. Needs this Mac signed
-# in to iCloud; the CLI reads only a binary plist named .shortcut.
-_automation:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  mkdir -p .build/ios
-  plutil -convert binary1 -o .build/ios/automation.shortcut "iOS/Handle Payment.plist"
-  shortcuts sign --mode anyone --input .build/ios/automation.shortcut --output ".build/ios/Handle Payment.shortcut"
 
 # The paired iPhone's id, read from devicectl, never hardcoded. Its state reads "available (paired)"
 # or "connected (no DDI)" (no developer disk image yet: xcodebuild mounts it); never "unavailable".
@@ -219,7 +207,7 @@ ios-build: ios-project
 
 # Archives like ios-build, then signs for the App Store and uploads it to App Store Connect
 # (TestFlight first, then review). Needs the app record in App Store Connect.
-ios-appstore: _automation ios-project
+ios-appstore: ios-project
   #!/usr/bin/env bash
   set -euo pipefail
   rm -rf .build/ios/Expenses.xcarchive .build/ios/appstore

@@ -30,9 +30,6 @@ targets:
       # The Mac's manifest: collects nothing, UserDefaults for settings and the App Group.
       - path: ../App/PrivacyInfo.xcprivacy
         buildPhase: resources
-      # The ready automation, signed by `just _automation` (CaptureSetupView).
-      - path: ../.build/ios/Handle Payment.shortcut
-        buildPhase: resources
     info:
       path: Phone/Info.plist
       properties:

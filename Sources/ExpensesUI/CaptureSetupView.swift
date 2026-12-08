@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Onboarding: which banks, then how to have every bank notification saved: one automation in the
 /// Shortcuts app. iOS 27 shares an automation as a shortcut with its trigger, so the ready one is
-/// one tap away (`automationFile`: the trigger on Kaspi.kz, Freedom and Halyk, a Dictionary of
+/// one tap away (`automationLink`: the trigger on Kaspi.kz, Freedom and Halyk, a Dictionary of
 /// the notification's four fields, Log Payment; nothing personal, checked 2026-12-08); the drawn
 /// step-by-step guide stays for doing it by hand. Shows whether one has arrived yet, so the owner
 /// knows it works.
@@ -14,11 +14,11 @@ public struct CaptureSetupView: View {
   @State private var trying = false
   @State private var guiding = false
 
-  /// The ready automation, the owner's "Handle Payment" (`iOS/Handle Payment.plist`) signed for
-  /// anyone by `just _automation` (Apple's certificate, no name in it, about 13 months: every App
-  /// Store build signs it afresh). In the iPhone app's bundle; shared to Shortcuts, which shows its
-  /// own Add dialog (owner: no link).
-  static let automationFile = Bundle.main.url(forResource: "Handle Payment", withExtension: "shortcut")
+  /// The ready automation, shared from the owner's iPhone ("Handle Payment"), through the site:
+  /// expenses.erel3.me/automation opens in Safari and forwards to the iCloud link, whose page's Get
+  /// Shortcut imports it. Opened by the app straight, the iCloud link went to Shortcuts and failed
+  /// to import; a file shared to Shortcuts worked but the owner prefers the link (2026-12-08).
+  static let automationLink = URL(string: "https://expenses.erel3.me/automation")!
 
   /// A built-in payment rule of a bank that is on, with its example and what it reads: what a
   /// notification becomes, shown without a bank account or the automation (App Review too).
@@ -50,13 +50,11 @@ public struct CaptureSetupView: View {
     NavigationStack {
       List {
         Section {
-          if let file = Self.automationFile {
-            ShareLink(item: file) {
-              Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
-            }
+          Link(destination: Self.automationLink) {
+            Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
           }
           VStack(alignment: .leading, spacing: 6) {
-            step(1, "Tap Add the Automation, choose Shortcuts, then Add Shortcut.")
+            step(1, "Tap Add the Automation, then Get Shortcut and Add Shortcut.")
             step(2, "Check it is on in Shortcuts → Automation.")
             step(3, "It listens to Kaspi.kz, Freedom and Halyk: add or remove bank apps to match yours.")
           }
