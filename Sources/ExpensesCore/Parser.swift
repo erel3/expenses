@@ -49,7 +49,9 @@ public final class Parser {
   public private(set) var deleted: [Push] = []
 
   public init(script: String) throws {
-    guard let context = JSContext() else { throw ParserError.script("no JavaScript context") }
+    guard let machine = Self.machine(), let context = JSContext(virtualMachine: machine) else {
+      throw ParserError.script("no JavaScript context")
+    }
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
     context.evaluateScript(script)
@@ -63,6 +65,25 @@ public final class Parser {
     self.subscriptionsFunction = context.objectForKeyedSubscript("subscriptions")
     self.capturedFunction = context.objectForKeyedSubscript("captured")
     self.shouldSaveFunction = context.objectForKeyedSubscript("shouldSave")
+  }
+
+  /// JavaScriptCore runs its collector's timers on the run loop of the thread that made the
+  /// virtual machine. Made on the main thread (the apps make their Reader there), they fired there
+  /// and waited for the JavaScript lock while a reparse ran on the Reader's thread: the window froze
+  /// for 1.7 s of every read on the Mac, longer on the iPhone (measured 2026-12-08). Made on a
+  /// thread of its own that ends at once, the machine leaves the main thread alone.
+  private static func machine() -> JSVirtualMachine? {
+    guard Thread.isMainThread else { return JSVirtualMachine() }
+    final class Box: @unchecked Sendable { var machine: JSVirtualMachine? }
+    let box = Box()
+    let done = DispatchSemaphore(value: 0)
+    // A Thread, not a queue: `DispatchQueue.sync` may run the block on the calling thread.
+    Thread {
+      box.machine = JSVirtualMachine()
+      done.signal()
+    }.start()
+    done.wait()
+    return box.machine
   }
 
   /// The parse.js `just app` copies into the bundle's Resources.
