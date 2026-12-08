@@ -85,8 +85,8 @@ public actor Reader {
 
   /// This install's own data files (`…-<id>.json`: one writer, this app) without the lines that
   /// may go for good. Never another device's file: one writer per file. The Shortcuts-era files
-  /// (no install id in the name) were copied by the Mac's `--migrate` and are written by nobody
-  /// since, so the Mac purges them too.
+  /// (no install id in the name) were copied by the Mac and are written by nobody since, so the
+  /// Mac purges them too.
   func purge(_ files: ICloud.Files, _ loaded: Loaded, id: String = ICloud.installID) {
     for file in files.data where Self.purges(file.lastPathComponent, id: id) {
       // A plain look first: the coordinated write only when there is something to drop (a write

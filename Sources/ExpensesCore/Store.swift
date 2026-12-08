@@ -5,11 +5,13 @@ import UIKit
 import IOKit
 #endif
 
-/// Where the payments are: the app's own iCloud container, `Documents/`. `<device>-<year>-<id>.json`
-/// hold what that install captured (Log Payment) or typed (Add Expense), `edits-<device>-<id>.json`
-/// its corrections, `kaspi-…` / `freedom-<from>_<to>-<id>.json` the statements it imported; the files `--migrate`
-/// copied from the old Shortcuts folder keep their old names. Every file has one writer, which
-/// only appends; `<id>` keeps two iPhones, or a reinstall, from ever writing the same file.
+/// Where the payments are: the app's own iCloud container, `Documents/`. `notes-<yyyy-mm>-<device>-<id>.json`
+/// hold what that install captured (Log Payment) or typed (Add Expense) that month,
+/// `edits-<yyyy>-<device>-<id>.json` its corrections, `rules-<device>-<id>.json` its rules,
+/// `kaspi-…` / `freedom-<from>_<to>-<id>.json` the statements it imported. Files of older names
+/// (`<device>-<year>-<id>.json`, `edits-<device>-<id>.json`, the Shortcuts-era ones without an id)
+/// are no longer written and stay read. Every file has one writer, which only appends; `<id>`
+/// keeps two iPhones, or a reinstall, from ever writing the same file.
 public enum ICloud {
   public static let containerID = "iCloud.com.akim.expenses"
 
@@ -17,12 +19,6 @@ public enum ICloud {
   /// may wait while iCloud sets the container up: make it off the main thread.
   public static var documents: URL? {
     FileManager.default.url(forUbiquityContainerIdentifier: containerID)?.appending(path: "Documents")
-  }
-
-  /// iCloud Drive → Shortcuts → Expenses, where the old Log Payment shortcut wrote: read only by
-  /// `Expenses --migrate`.
-  public static var legacyFolder: URL {
-    URL(filePath: NSHomeDirectory()).appending(path: "Library/Mobile Documents/iCloud~is~workflow~my~workflows/Documents/Expenses")
   }
 
   #if os(iOS)
@@ -86,14 +82,17 @@ public enum ICloud {
     #endif
   }
 
-  /// What this install captures and types this year.
+  /// What this install captures and types this month: iCloud sends a file whole on every change,
+  /// so a month's file keeps that small. Older names (`<device>-<year>-<id>.json`, the
+  /// Shortcuts-era ones) are no longer written and read as they are, for good.
   public static func dataFile(in folder: URL, now: Date = .now, calendar: Calendar = .current, id: String = installID) -> URL {
-    folder.appending(path: "\(device)-\(calendar.component(.year, from: now))-\(id).json")
+    let month = calendar.dateComponents([.year, .month], from: now)
+    return folder.appending(path: String(format: "notes-%04d-%02d-%@-%@.json", month.year ?? 0, month.month ?? 0, device, id))
   }
 
-  /// This install's corrections.
-  public static func editsFile(in folder: URL, id: String = installID) -> URL {
-    folder.appending(path: "edits-\(device)-\(id).json")
+  /// This install's corrections this year (older ones: `edits-<device>-<id>.json`).
+  public static func editsFile(in folder: URL, now: Date = .now, calendar: Calendar = .current, id: String = installID) -> URL {
+    folder.appending(path: "edits-\(calendar.component(.year, from: now))-\(device)-\(id).json")
   }
 
   /// This install's own rules and rule switches.
@@ -121,26 +120,56 @@ public enum ICloud {
 
   /// One line at the end of `file` (made with its folder when missing), in a coordinated write:
   /// iCloud may be replacing the file at that moment. The only way this app writes data.
+  /// A file iCloud has not brought down (a reinstall, an evicted file) is never written over: the
+  /// line goes to a spare file beside it, and the file is asked for, for the next line. A last
+  /// line left torn (the app stopped mid-write) gets its end first, so the new line stays whole.
   public static func append(_ line: String, to file: URL) throws {
+    var target = file
+    var spare = 0
+    while isPlaceholder(target) {
+      try? FileManager.default.startDownloadingUbiquitousItem(at: target)
+      spare += 1
+      target = spareFile(file, spare)
+    }
     var failure: Error?
     var coordination: NSError?
     let data = Data((line + "\n").utf8)
-    NSFileCoordinator().coordinate(writingItemAt: file, options: .forMerging, error: &coordination) { url in
+    NSFileCoordinator().coordinate(writingItemAt: target, options: .forMerging, error: &coordination) { url in
       do {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: url.path) {
           try data.write(to: url, options: .atomic)
           return
         }
-        let handle = try FileHandle(forWritingTo: url)
+        let handle = try FileHandle(forUpdating: url)
         defer { try? handle.close() }
-        try handle.seekToEnd()
+        let end = try handle.seekToEnd()
+        if end > 0 {
+          try handle.seek(toOffset: end - 1)
+          if try handle.read(upToCount: 1) != Data([0x0A]) { try handle.write(contentsOf: Data([0x0A])) }
+        }
         try handle.write(contentsOf: data)
       } catch {
         failure = error
       }
     }
     if let error = coordination ?? failure { throw error }
+  }
+
+  /// Only iCloud's stand-in (".<name>.icloud") is there: the file itself is not downloaded.
+  static func isPlaceholder(_ file: URL) -> Bool {
+    let manager = FileManager.default
+    let standIn = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).icloud")
+    return !manager.fileExists(atPath: file.path) && manager.fileExists(atPath: standIn.path)
+  }
+
+  /// "notes-2026-12-iPhone-7f3a9c.json" -> "notes-2026-12-iPhone-spare1-7f3a9c.json": still this
+  /// install's (it ends in its id), so only this install writes and purges it.
+  static func spareFile(_ file: URL, _ number: Int) -> URL {
+    let name = file.deletingPathExtension().lastPathComponent
+    let cut = name.lastIndex(of: "-") ?? name.endIndex
+    let spare = "\(name[..<cut])-spare\(number)\(name[cut...])"
+    return file.deletingLastPathComponent().appending(path: spare + "." + file.pathExtension)
   }
 
   /// Rewrites one of this install's own files in a single coordinated write: read, `transform`,

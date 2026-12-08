@@ -113,7 +113,10 @@ final class PhoneModel {
       feed.problem = error.localizedDescription
       return
     }
-    needsSetup = !outcome.files.data.contains { $0.lastPathComponent.hasPrefix("\(ICloud.device)-") }
+    needsSetup = !outcome.files.data.contains { file in
+      let name = file.lastPathComponent
+      return name.hasPrefix("\(ICloud.device)-") || (name.hasPrefix("notes-") && name.contains("-\(ICloud.device)-"))
+    }
     feed.updated = .now
     if let reading = outcome.reading {
       feed.show(reading)

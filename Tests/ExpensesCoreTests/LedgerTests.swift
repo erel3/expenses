@@ -164,13 +164,39 @@ final class LedgerTests: XCTestCase {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     for name in ["iPhone-2026.json", ".Mac-2026.json.icloud", "iPhone-2026-7f3a9c.json", "kaspi-2026-11-03_2026-12-02.json",
-                 "edits-Mac.json", "edits-iPhone-7f3a9c.json", "upload.json", "notes.txt"] {
+                 "edits-Mac.json", "edits-iPhone-7f3a9c.json", "upload.json", "notes.txt",
+                 "notes-2026-12-iPhone-7f3a9c.json", ".notes-2026-11-Mac-0a1b2c.json.icloud", "notes-2026-12-iPhone-spare1-7f3a9c.json",
+                 "edits-2026-Mac-0a1b2c.json", "rules-Mac-0a1b2c.json"] {
       try Data().write(to: folder.appending(path: name))
     }
     let files = ICloud.files(in: folder)
-    XCTAssertEqual(files.data.map(\.lastPathComponent),
-                   ["Mac-2026.json", "iPhone-2026-7f3a9c.json", "iPhone-2026.json", "kaspi-2026-11-03_2026-12-02.json"])
-    XCTAssertEqual(files.edits.map(\.lastPathComponent), ["edits-Mac.json", "edits-iPhone-7f3a9c.json"])
+    XCTAssertEqual(Set(files.data.map(\.lastPathComponent)), [
+      "Mac-2026.json", "iPhone-2026-7f3a9c.json", "iPhone-2026.json", "kaspi-2026-11-03_2026-12-02.json",
+      "notes-2026-12-iPhone-7f3a9c.json", "notes-2026-11-Mac-0a1b2c.json", "notes-2026-12-iPhone-spare1-7f3a9c.json"
+    ], "old and new names alike")
+    XCTAssertEqual(Set(files.edits.map(\.lastPathComponent)), ["edits-Mac.json", "edits-iPhone-7f3a9c.json", "edits-2026-Mac-0a1b2c.json"])
+    XCTAssertEqual(files.rules.map(\.lastPathComponent), ["rules-Mac-0a1b2c.json"])
+  }
+
+  /// A line torn by a stopped app gets its end before the next one; a file iCloud has not brought
+  /// down is never written over, the line goes to a spare beside it.
+  func testAppendKeepsLinesWholeAndNeverWritesOverAnUndownloadedFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "notes-2026-12-Mac-7f3a9c.json")
+    try ICloud.append("{\"a\":1}", to: file)
+    let handle = try FileHandle(forWritingTo: file)
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data("{\"torn\":".utf8))
+    try handle.close()
+    try ICloud.append("{\"a\":2}", to: file)
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "{\"a\":1}\n{\"torn\":\n{\"a\":2}\n")
+    let evicted = folder.appending(path: "notes-2026-11-Mac-7f3a9c.json")
+    try Data().write(to: folder.appending(path: ".notes-2026-11-Mac-7f3a9c.json.icloud"))
+    try ICloud.append("{\"a\":3}", to: evicted)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: evicted.path), "the stand-in's file is not made over it")
+    XCTAssertEqual(try String(contentsOf: folder.appending(path: "notes-2026-11-Mac-spare1-7f3a9c.json"), encoding: .utf8), "{\"a\":3}\n")
   }
 
   func testTheReaderReadsOffTheMainThreadOnlyWhenFilesChanged() async throws {
@@ -267,8 +293,15 @@ final class LedgerTests: XCTestCase {
   func testEachInstallWritesItsOwnFiles() {
     let folder = URL(filePath: "/tmp/Documents")
     let now = Fixtures.date("2026-12-07T12:00:00+05:00")
-    XCTAssertEqual(ICloud.dataFile(in: folder, now: now, id: "7f3a9c").lastPathComponent, "Mac-2026-7f3a9c.json")
-    XCTAssertEqual(ICloud.editsFile(in: folder, id: "7f3a9c").lastPathComponent, "edits-Mac-7f3a9c.json")
+    XCTAssertEqual(ICloud.dataFile(in: folder, now: now, calendar: Fixtures.almaty, id: "7f3a9c").lastPathComponent,
+                   "notes-2026-12-Mac-7f3a9c.json")
+    XCTAssertEqual(ICloud.editsFile(in: folder, now: now, calendar: Fixtures.almaty, id: "7f3a9c").lastPathComponent,
+                   "edits-2026-Mac-7f3a9c.json")
+    let spare = ICloud.spareFile(folder.appending(path: "notes-2026-12-iPhone-7f3a9c.json"), 1).lastPathComponent
+    XCTAssertEqual(spare, "notes-2026-12-iPhone-spare1-7f3a9c.json")
+    XCTAssertTrue(Reader.purges(spare, id: "7f3a9c"), "the spare is this install's")
+    XCTAssertFalse(Reader.purges(spare, id: "000000"), "and no other's: the Mac never takes it for a Shortcuts-era file")
+    XCTAssertEqual(ICloud.files(in: folder).data, [], "no folder, no files")
     XCTAssertEqual(ICloud.installID, ICloud.installID, "made once, then kept")
     XCTAssertEqual(ICloud.installID.count, 6)
     XCTAssertNotNil(ICloud.deviceIdentity())
@@ -309,24 +342,6 @@ final class LedgerTests: XCTestCase {
     slot.value = .unavailable
     XCTAssertEqual(ICloud.installID(device: nil, defaults: after, keychain: keychain), "8355d2")
     XCTAssertEqual(slot.value, .unavailable)
-  }
-
-  func testMigrationCopiesTheOldFolderUnchangedAndAgain() throws {
-    let root = FileManager.default.temporaryDirectory.appending(path: "expenses-\(UUID())")
-    let old = root.appending(path: "Shortcuts/Expenses")
-    let new = root.appending(path: "Documents")
-    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try Data("{\"a\":1}\n".utf8).write(to: old.appending(path: "iPhone-2026.json"))
-    try Data("{\"edit\":\"hide\"}\n".utf8).write(to: old.appending(path: "edits-Mac.json"))
-    try Data("{}\n".utf8).write(to: old.appending(path: "upload.json"))
-    XCTAssertEqual(try Migration.copy(from: old, to: new), ["iPhone-2026.json", "edits-Mac.json"])
-    XCTAssertEqual(try String(contentsOf: new.appending(path: "iPhone-2026.json"), encoding: .utf8), "{\"a\":1}\n")
-    XCTAssertFalse(FileManager.default.fileExists(atPath: new.appending(path: "upload.json").path))
-    // The shortcut kept writing until the automation moved: a second run brings the new lines.
-    try Data("{\"a\":1}\n{\"a\":2}\n".utf8).write(to: old.appending(path: "iPhone-2026.json"))
-    _ = try Migration.copy(from: old, to: new)
-    XCTAssertEqual(try String(contentsOf: new.appending(path: "iPhone-2026.json"), encoding: .utf8), "{\"a\":1}\n{\"a\":2}\n")
   }
 
   func testOwnRulesSwitchesAndSeen() throws {

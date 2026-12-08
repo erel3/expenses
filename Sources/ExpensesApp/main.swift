@@ -3,7 +3,6 @@ import ExpensesCore
 
 // `Expenses --import a.pdf b.pdf`: Kaspi Gold statements into the container, no window, then exit
 // (the first bulk import; the window's gear menu does the same one at a time).
-// `Expenses --migrate`: the old Shortcuts → Expenses files into the container (see `Migration`).
 // `Expenses --reparse [folder]`: every file of the container (or `folder`) parsed again, one JSON
 // line per entry on stdout (`just reparse` keeps them in ~/.local/share/expenses/payments.json),
 // what the statement merge did on stderr. Reads only; run after a parser change.
@@ -31,21 +30,10 @@ if arguments.first == "--reparse" {
     exit(1)
   }
 }
-if arguments.first == "--import" || arguments.first == "--migrate" {
+if arguments.first == "--import" {
   guard let documents = ICloud.documents else {
     print("iCloud Drive is off for Expenses (or the app lacks its iCloud entitlement)")
     exit(1)
-  }
-  if arguments.first == "--migrate" {
-    do {
-      let copied = try Migration.copy(from: ICloud.legacyFolder, to: documents)
-      print("copied \(copied.count) files into \(documents.path):")
-      copied.forEach { print("  \($0)") }
-      exit(0)
-    } catch {
-      print("\(error.localizedDescription)")
-      exit(1)
-    }
   }
   for path in arguments.dropFirst() {
     let pdf = URL(filePath: path)

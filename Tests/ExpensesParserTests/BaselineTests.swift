@@ -35,6 +35,31 @@ final class BaselineTests: XCTestCase {
     }
   }
 
+  /// Layout v2 (2026-12-08): the same lines in monthly files, read in another file order, give
+  /// the same payments: ids, spending, everything.
+  func testTheOwnersDataReadsTheSameFromMonthlyFiles() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["EXPENSES_REAL"] == "1", "EXPENSES_REAL=1 reads the owner's data")
+    let input = try Self.input()
+    var statements: [Substring] = []
+    var months: [String: [Substring]] = [:]
+    for line in input["text"].orEmpty.split(separator: "\n") {
+      let fields = JSON.parse(String(line))?.object
+      if fields?["statement"] != nil || fields == nil {
+        statements.append(line)
+      } else {
+        months[JS.slice(fields?["time"].orEmpty ?? "", 0, 7), default: []].append(line)
+      }
+    }
+    let files = [statements.joined(separator: "\n")] + months.keys.sorted(by: >).map { months[$0]!.joined(separator: "\n") }
+    var split = input.object ?? [:]
+    split["text"] = .string(files.joined(separator: "\n"))
+    let before = Self.read(input)
+    let after = Self.read(.object(split))
+    let problems = Self.byID(after["entries"], before["entries"], "entries") + Self.byID(after["captured"], before["captured"], "captured")
+    XCTAssertEqual(after["entries"]?.array?.count, before["entries"]?.array?.count)
+    XCTAssertTrue(problems.isEmpty, problems.joined(separator: "\n"))
+  }
+
   /// The container's files as the apps read them, the Mac's cached rates, this moment.
   private static func input() throws -> JSON {
     let home = FileManager.default.homeDirectoryForCurrentUser
