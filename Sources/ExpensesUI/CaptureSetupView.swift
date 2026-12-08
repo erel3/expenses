@@ -1,12 +1,9 @@
 import ExpensesCore
 import SwiftUI
-#if os(iOS)
-import SafariServices
-#endif
 
 /// Onboarding: which banks, then how to have every bank notification saved: one automation in the
 /// Shortcuts app. iOS 27 shares an automation as a shortcut with its trigger, so the ready one is
-/// one tap away (`automationLink`: the trigger on Kaspi.kz, Freedom and Halyk, a Dictionary of
+/// one tap away (`automationFile`: the trigger on Kaspi.kz, Freedom and Halyk, a Dictionary of
 /// the notification's four fields, Log Payment; nothing personal, checked 2026-12-08); the drawn
 /// step-by-step guide stays for doing it by hand. Shows whether one has arrived yet, so the owner
 /// knows it works.
@@ -16,10 +13,11 @@ public struct CaptureSetupView: View {
   @Environment(\.dismiss) private var dismiss
   @State private var trying = false
   @State private var guiding = false
-  @State private var browsing = false
 
-  /// The ready automation, shared from the owner's iPhone ("Handle Payment").
-  static let automationLink = URL(string: "https://www.icloud.com/shortcuts/aaa734be04174b86968c3f984456bf7a")!
+  /// The ready automation, the owner's "Handle Payment" signed for anyone (`shortcuts sign --mode
+  /// anyone`; the certificate is Apple's, no name in it, valid to 2028-01-05: sign it again before).
+  /// In the iPhone app's bundle; shared to Shortcuts, which shows its own Add dialog (owner: no link).
+  static let automationFile = Bundle.main.url(forResource: "Handle Payment", withExtension: "shortcut")
 
   /// A built-in payment rule of a bank that is on, with its example and what it reads: what a
   /// notification becomes, shown without a bank account or the automation (App Review too).
@@ -34,10 +32,6 @@ public struct CaptureSetupView: View {
   }
 
   private var captured: [Push] { feed.captured }
-
-  private var addLabel: some View {
-    Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
-  }
 
   private func step(_ number: Int, _ text: String) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -55,17 +49,13 @@ public struct CaptureSetupView: View {
     NavigationStack {
       List {
         Section {
-          // The iCloud page in Safari's view, as Safari opens it: handed straight to Shortcuts
-          // from the app, the link opened Shortcuts without the import, and
-          // `OpenURLAction.systemAction(prefersInApp:)` did nothing at all (owner's iPhone,
-          // 2026-12-08); from Safari, Get Shortcut imported it.
-          #if os(iOS)
-          Button { browsing = true } label: { addLabel }
-          #else
-          Link(destination: Self.automationLink) { addLabel }
-          #endif
+          if let file = Self.automationFile {
+            ShareLink(item: file) {
+              Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
+            }
+          }
           VStack(alignment: .leading, spacing: 6) {
-            step(1, "Tap Add the Automation, then Add Shortcut in Shortcuts.")
+            step(1, "Tap Add the Automation, choose Shortcuts, then Add Shortcut.")
             step(2, "Open it there and check it is on (Run Immediately).")
             step(3, "It listens to Kaspi.kz, Freedom and Halyk: add or remove bank apps to match yours.")
           }
@@ -114,23 +104,9 @@ public struct CaptureSetupView: View {
       }
       .navigationTitle("Automatic Capture")
       .sheet(isPresented: $guiding) { CaptureGuide(banks: feed.banks.filter(\.on).map(\.name)) }
-      #if os(iOS)
-      .sheet(isPresented: $browsing) { SafariView(url: Self.automationLink).ignoresSafeArea() }
-      #endif
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
       }
     }
   }
 }
-
-#if os(iOS)
-/// A web page in Safari's view inside the app.
-struct SafariView: UIViewControllerRepresentable {
-  let url: URL
-
-  func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-
-  func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
-}
-#endif
