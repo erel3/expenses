@@ -72,6 +72,32 @@ final class StatementImportTests: XCTestCase {
     XCTAssertTrue(payments.allSatisfy(\.isStatement))
   }
 
+  /// A Freedom Super Card statement (made up): the operation of a row on hold wraps onto a second
+  /// line ("Сумма в" / "обработке …", 6 pt under it), and the summary prints that amount unsigned.
+  func testASuperCardRowOnHoldIsRead() throws {
+    let text = """
+      layout
+      1\t700.0\t56.7\tВыписка по карте Super Card
+      1\t680.0\t56.7\tза период с 01.12.2026 по 08.12.2026
+      1\t660.0\t481.7\twww.bankffin.kz
+      1\t640.0\t83.2\tДата: 08.12.2026
+      1\t300.0\t259.9\tПокупка -50.00₸
+      1\t280.0\t259.9\tСумма в обработке 1,250.00₸
+      2\t610.7\t70.4\t07.12.2026 -1,250.00 ₸ KZT Сумма в
+      2\t604.4\t309.4\tобработке SHOP ALMATY KZ
+      2\t578.4\t70.1\t06.12.2026 -50.00 ₸ KZT Покупка SHOP ALMATY KZ
+      """
+    let lines = try Parser.parseStatement(text)
+    let rows = lines.dropFirst().compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    XCTAssertEqual(rows.compactMap { $0["body"] as? String }, [
+      "07.12.2026 -1,250.00 ₸ KZT Сумма в обработке\nSHOP ALMATY KZ",
+      "06.12.2026 -50.00 ₸ KZT Покупка\nSHOP ALMATY KZ",
+    ])
+    let payments = Parser().reparse(lines.joined(separator: "\n"))
+    XCTAssertEqual(payments.map(\.value), [50, 1250])
+    XCTAssertTrue(payments.allSatisfy { !$0.isNotSpending })
+  }
+
   /// `EXPENSES_STATEMENTS=/dir just test`: every statement PDF in the folder (the owner's real ones,
   /// never in the repo) read as an import reads it; nothing is written.
   func testRealStatementsInAFolderAllRead() throws {

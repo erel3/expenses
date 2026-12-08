@@ -148,7 +148,12 @@ extension Statements {
       var items: [(y: Double, row: LayoutRow?, text: String)] = on
         .filter { $0.x >= 60 && $0.x < 150 && layoutRowStart.test($0.text) }
         .map { start in
-          let head = on.filter { $0.x < 370 && abs($0.y - start.y) < 2 }.sorted { $0.x < $1.x }.map(\.text).joined(separator: " ")
+          // Its own line, then what its first columns wrap onto, printed up to 10 pt under it (a
+          // Super Card's "Сумма в" / "обработке YANDEX.GO ALMATY KZ"; rows are ≥ 22 pt apart).
+          let line = on.filter { $0.x < 370 && abs($0.y - start.y) < 2 }.sorted { $0.x < $1.x }
+          let wrapped = on.filter { $0.x >= 150 && $0.x < 370 && start.y - $0.y >= 2 && start.y - $0.y < 10 }
+            .sorted { abs($0.y - $1.y) < 2 ? $0.x < $1.x : $0.y > $1.y }
+          let head = (line + wrapped).map(\.text).joined(separator: " ")
           return (start.y, LayoutRow(y: start.y, head: head, details: []), "")
         }
       items += on.filter { $0.x >= 380 && $0.x < 390 }.map { ($0.y, nil, $0.text) }
@@ -206,7 +211,9 @@ extension Statements {
     var said = OrderedMap<String, Double>()
     for match in freedomSummaryLine.matches(full) {
       guard let label = match[1], language.ops.contains(label), let op = freedomOps[label], !said.has(op) else { continue }
-      said.set(op, cents(match[2] ?? ""))
+      // The summary prints the amount on hold unsigned ("Сумма в обработке 1,250.00₸"), its rows as
+      // spent ("-1,250.00 ₸"). ponytail: assumes nothing on hold comes in; a pending refund would fail the check.
+      said.set(op, op == "Сумма в обработке" ? -abs(cents(match[2] ?? "")) : cents(match[2] ?? ""))
     }
     guard said.has("Покупка") else { throw StatementError("no summary of operations found") }
     var tenge = OrderedMap<String, Double>()
