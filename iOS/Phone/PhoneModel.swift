@@ -1,4 +1,5 @@
 import ExpensesCore
+import ExpensesStore
 import ExpensesUI
 import Foundation
 import Observation
@@ -19,6 +20,10 @@ final class PhoneModel {
   @ObservationIgnored private var folder: URL?
   @ObservationIgnored private var resolving: Task<Void, Never>?
   @ObservationIgnored private let reader = Reader()
+  /// The last reading kept on this device: the next launch shows it at once (nil: no store, the
+  /// launch waits for its read).
+  @ObservationIgnored private let store = try? LocalStore()
+  @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var reads = 0
   /// The last read's notification update: Log Payment waits for it, or iOS may suspend the app
   /// before the reminders are scheduled.
@@ -26,7 +31,7 @@ final class PhoneModel {
 
   private init() {
     // The last reading at once (no empty screen while the first read runs, seconds on an iPhone).
-    if let cached = Reading.cached() { feed.show(cached) }
+    if let kept = try? store?.launch() { feed.show(kept) }
     feed.applyAll = { [weak self] corrections in
       // Many at once (Mark All Seen): every line written, then one read.
       self?.write { folder in for correction in corrections { try correction.append(to: ICloud.editsFile(in: folder)) } }
@@ -155,13 +160,23 @@ final class PhoneModel {
     if let reading = outcome.reading {
       feed.show(reading)
       feed.teacher = Teacher(loaded: outcome.loaded)
-      Task.detached(priority: .utility) { reading.cache() }
+      keep(reading)
     } else if feed.teacher == nil {
       feed.teacher = Teacher(loaded: outcome.loaded)
     }
     feed.problem = outcome.files.data.isEmpty ? "No payments yet: add one, or set up automatic capture" : nil
     handToWidget(feed.pushes)
     notify()
+  }
+
+  /// Saved off the main thread (seconds at 20 years), one after another: an older reading never
+  /// lands after a newer one.
+  private func keep(_ reading: Reading) {
+    guard let store else { return }
+    saving = Task.detached(priority: .utility) { [previous = saving] in
+      await previous?.value
+      try? store.save(reading)
+    }
   }
 
   /// As on the Mac: the heartbeat is written every read, a reload is asked for only when the

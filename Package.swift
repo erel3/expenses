@@ -10,20 +10,32 @@ let package = Package(
     .library(name: "ExpensesCore", targets: ["ExpensesCore"]),
     .library(name: "ExpensesUI", targets: ["ExpensesUI"]),
     .executable(name: "ExpensesApp", targets: ["ExpensesApp"]),
-    .executable(name: "ExpensesWidget", targets: ["ExpensesWidget"])
+    .executable(name: "ExpensesWidget", targets: ["ExpensesWidget"]),
+    .library(name: "ExpensesStore", targets: ["ExpensesStore"])
+  ],
+  dependencies: [
+    .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0")
   ],
   targets: [
     // What a notification, a typed payment or a statement row says: the rules, the statement
     // readers, the merge, corrections, subscriptions. Pure: text in, values out (parse.js ported).
     .target(name: "ExpensesParser", path: "Sources/ExpensesParser", swiftSettings: swift6),
-    // Payments, the JavaScriptCore bridge to expenses-capture's parse.js, sums, the widget's store.
+    // Payments, the iCloud files, sums, the widget's snapshot.
     .target(name: "ExpensesCore", dependencies: ["ExpensesParser"], path: "Sources/ExpensesCore", swiftSettings: swift6),
+    // The app's local SQLite store (GRDB): the last reading, kept for launch and queries. Apps only,
+    // never the widget.
+    .target(
+      name: "ExpensesStore",
+      dependencies: ["ExpensesCore", .product(name: "GRDB", package: "GRDB.swift")],
+      path: "Sources/ExpensesStore",
+      swiftSettings: swift6
+    ),
     // Views the app and the widget share.
     .target(name: "ExpensesUI", dependencies: ["ExpensesCore"], path: "Sources/ExpensesUI", swiftSettings: swift6),
     // The background app; `just app` wraps it and the widget into dist/Expenses.app.
     .executableTarget(
       name: "ExpensesApp",
-      dependencies: ["ExpensesCore", "ExpensesUI"],
+      dependencies: ["ExpensesCore", "ExpensesUI", "ExpensesStore"],
       path: "Sources/ExpensesApp",
       swiftSettings: swift6
     ),
@@ -47,7 +59,8 @@ let package = Package(
       exclude: ["Golden"],
       swiftSettings: swift6
     ),
+    .testTarget(name: "ExpensesStoreTests", dependencies: ["ExpensesStore", "ExpensesTesting"], path: "Tests/ExpensesStoreTests", swiftSettings: swift6),
     .testTarget(name: "ExpensesCoreTests", dependencies: ["ExpensesCore", "ExpensesTesting"], path: "Tests/ExpensesCoreTests", swiftSettings: swift6),
-    .testTarget(name: "ExpensesUITests", dependencies: ["ExpensesUI", "ExpensesTesting"], path: "Tests/ExpensesUITests", swiftSettings: swift6)
+    .testTarget(name: "ExpensesUITests", dependencies: ["ExpensesUI", "ExpensesStore", "ExpensesTesting"], path: "Tests/ExpensesUITests", swiftSettings: swift6)
   ]
 )

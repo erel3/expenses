@@ -233,11 +233,6 @@ final class LedgerTests: XCTestCase {
     XCTAssertNil(again.reading, "nothing changed: no reparse")
     let forced = try await reader.read(folder, force: true)
     XCTAssertNotNil(forced.reading)
-
-    let cache = folder.appending(path: "cache/reading.json")
-    reading.cache(at: cache)
-    XCTAssertEqual(Reading.cached(at: cache)?.pushes, reading.pushes)
-    XCTAssertNil(Reading.cached(at: folder.appending(path: "none.json")))
   }
 
   func testTheFastTimeReadsAsTheISOFormatterDoes() {

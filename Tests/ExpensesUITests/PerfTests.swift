@@ -1,4 +1,5 @@
 @testable import ExpensesCore
+import ExpensesStore
 import ExpensesTesting
 @testable import ExpensesUI
 import XCTest
@@ -37,5 +38,13 @@ final class PerfTests: XCTestCase {
     await time("search keystroke, an amount") { _ = index.search("1500") }
     await time("uncategorized") { _ = Ledger.uncategorized(reading.pushes) }
     await time("month totals") { _ = feed.totals(calendar: .current) }
+    let folder = FileManager.default.temporaryDirectory.appending(path: "perf-store-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = try LocalStore(at: folder.appending(path: "expenses.sqlite"))
+    try await time("store save") { try store.save(reading) }
+    let newest = reading.pushes.compactMap(\.date).max() ?? .now
+    let month = Calendar.current.date(byAdding: .month, value: -2, to: newest) ?? newest
+    let launched = try await time("store launch, 2 months") { try store.launch(since: month) }
+    print("PERF launch pushes \(launched?.pushes.count ?? 0)")
   }
 }

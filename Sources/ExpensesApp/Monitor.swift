@@ -1,5 +1,6 @@
 import AppKit
 import ExpensesCore
+import ExpensesStore
 import ExpensesUI
 import Foundation
 import WidgetKit
@@ -17,6 +18,10 @@ final class Monitor {
   /// The container's Documents folder, once iCloud has handed it over; nil while iCloud is off.
   private var folder: URL?
   private let reader = Reader()
+  /// The last reading kept on this device: the next launch shows it at once (nil: no store, the
+  /// launch waits for its read).
+  private let store = try? LocalStore()
+  private var saving: Task<Void, Never>?
   private var presenter: Presenter?
   private var timer: Timer?
   private var lastSnapshot: Snapshot?
@@ -24,7 +29,7 @@ final class Monitor {
 
   init() {
     // The last reading at once; the first read replaces it.
-    if let cached = Reading.cached() { feed.show(cached) }
+    if let kept = try? store?.launch() { feed.show(kept) }
   }
 
   /// The container is asked for off the main thread: the first time, iCloud may take a while.
@@ -138,13 +143,23 @@ final class Monitor {
     if let reading = outcome.reading {
       feed.show(reading)
       feed.teacher = Teacher(loaded: outcome.loaded)
-      Task.detached(priority: .utility) { reading.cache() }
+      keep(reading)
     } else if feed.teacher == nil {
       feed.teacher = Teacher(loaded: outcome.loaded)
     }
     feed.problem = nil
     handToWidget(feed.pushes)  // also the heartbeat when nothing changed
     notify()
+  }
+
+  /// Saved off the main thread (seconds at 20 years), one after another: an older reading never
+  /// lands after a newer one.
+  private func keep(_ reading: Reading) {
+    guard let store else { return }
+    saving = Task.detached(priority: .utility) { [previous = saving] in
+      await previous?.value
+      try? store.save(reading)
+    }
   }
 
   /// Written on every read, so `updated` beats while the app runs. WidgetKit rations reloads: one

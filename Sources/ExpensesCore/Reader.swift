@@ -1,7 +1,7 @@
 import Foundation
 
-/// Everything one read gives the apps, worked out off the main thread; also what the app shows at
-/// launch until the first read is done (`Reading.cached`).
+/// Everything one read gives the apps, worked out off the main thread; the app's `LocalStore`
+/// keeps it for the next launch.
 public struct Reading: Codable, Sendable {
   public var pushes: [Push]
   /// Every notification as captured, newest first (the parser's `captured`).
@@ -26,23 +26,6 @@ public struct Reading: Codable, Sendable {
   /// What an app shows before its first read.
   public static let empty = Reading(pushes: [], captured: [], subscriptions: [], rules: [],
                                     categories: ExpenseCategory.starters, uses: [:])
-
-  /// The last reading, saved for the next launch (Caches: the files in iCloud stay the truth).
-  public static var cacheURL: URL {
-    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      // -2: amounts became `value` (base currency); an older cache would show zeroes until a read.
-      .appending(path: "com.akim.expenses").appending(path: "reading-2.json")
-  }
-
-  public static func cached(at url: URL = cacheURL) -> Reading? {
-    guard let data = try? Data(contentsOf: url) else { return nil }
-    return try? JSONDecoder().decode(Reading.self, from: data)
-  }
-
-  public func cache(at url: URL = cacheURL) {
-    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? JSONEncoder().encode(self).write(to: url, options: .atomic)
-  }
 }
 
 /// Reads the container's files and parses them on its own (never the main thread): a read of

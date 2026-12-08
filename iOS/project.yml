@@ -70,6 +70,8 @@ targets:
         product: ExpensesCore
       - package: Expenses
         product: ExpensesUI
+      - package: Expenses
+        product: ExpensesStore
       - target: ExpensesPhoneWidget
   ExpensesPhoneWidget:
     type: app-extension
