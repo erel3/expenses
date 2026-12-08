@@ -21,6 +21,12 @@ enum CategorySuggestions {
     categories.filter { !["other", "transfers", "fees", "cash"].contains($0) }
   }
 
+  /// Shops not seen yet first, the ones passed over on an earlier page last, each part most
+  /// spent first as it was.
+  static func order(_ shops: [Ledger.Shop], skipped: Set<String>) -> [Ledger.Shop] {
+    shops.filter { !skipped.contains($0.key) } + shops.filter { skipped.contains($0.key) }
+  }
+
   /// Shops the owner already gave a category, as examples of what each category holds: the few
   /// with the most payments per category.
   static func examples(_ pushes: [Push], perCategory: Int = 4) -> [(name: String, category: String)] {
@@ -80,8 +86,9 @@ enum CategorySuggestions {
 /// Settings → Categories → Suggest Categories: shops without a category, most spent first, ten
 /// at a time (owner, 2026-12-08). Each shows its whole name, its payments (tap: the shop's screen)
 /// and the model's category, changeable, checked; "Apply and Next" writes "every <shop>" for this
-/// page's checked ones only, "Skip" goes on without writing. The model asks the page shown and
-/// the next one ahead.
+/// page's checked ones only, "Skip" goes on without writing. A page's shops left without a
+/// category are remembered on this device and come last next time. The model asks the page shown
+/// and the next one ahead.
 struct CategorySuggestionsView: View {
   let feed: Feed
   @Environment(\.dismiss) private var dismiss
@@ -95,6 +102,8 @@ struct CategorySuggestionsView: View {
   /// Pages (by first shop) the model was asked for.
   @State private var asked: Set<Int> = []
   @State private var loaded = false
+  /// Shops passed over (skipped or left unchecked), by key, one per line: last on the next visit.
+  @AppStorage("skippedShops") private var skippedText = ""
 
   var body: some View {
     NavigationStack {
@@ -128,13 +137,10 @@ struct CategorySuggestionsView: View {
       .safeAreaInset(edge: .bottom) {
         if !page.isEmpty {
           HStack {
-            Button("Skip") { start += page.count }
+            Button("Skip") { next(applying: [:]) }
               .buttonStyle(.bordered)
             Spacer()
-            Button(chosen.isEmpty ? "Next" : "Apply \(chosen.count) and Next") {
-              if !chosen.isEmpty { feed.apply(chosen.map { Correction.merchantCategory(merchant: $0.key, value: $0.value) }) }
-              start += page.count
-            }
+            Button(chosen.isEmpty ? "Next" : "Apply \(chosen.count) and Next") { next(applying: chosen) }
             .buttonStyle(.borderedProminent)
             .disabled(!feed.canCorrect)
           }
@@ -144,7 +150,7 @@ struct CategorySuggestionsView: View {
       }
       .environment(\.categoryLooks, feed.looks)
       .task {
-        shops = Ledger.uncategorized(feed.pushes)
+        shops = CategorySuggestions.order(Ledger.uncategorized(feed.pushes), skipped: skipped)
         examples = CategorySuggestions.examples(feed.pushes)
         loaded = true
       }
@@ -161,6 +167,16 @@ struct CategorySuggestionsView: View {
 
   private var page: [Ledger.Shop] { Array(shops.dropFirst(start).prefix(CategorySuggestions.batch)) }
   private var thinking: Bool { !asked.contains(start + CategorySuggestions.batch) && start + CategorySuggestions.batch < shops.count }
+
+  private var skipped: Set<String> { Set(skippedText.split(separator: "\n").map(String.init)) }
+
+  /// Writes the page's chosen categories, remembers the rest as passed over, shows the next page.
+  private func next(applying chosen: [String: String]) {
+    if !chosen.isEmpty { feed.apply(chosen.map { Correction.merchantCategory(merchant: $0.key, value: $0.value) }) }
+    let passed = page.map(\.key).filter { chosen[$0] == nil }
+    skippedText = skipped.union(passed).subtracting(chosen.keys).sorted().joined(separator: "\n")
+    start += page.count
+  }
 
   /// This page's checked shops that have a category.
   private var chosen: [String: String] {

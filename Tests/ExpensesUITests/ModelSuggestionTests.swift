@@ -47,6 +47,11 @@ final class ModelSuggestionTests: XCTestCase {
     XCTAssertNotEqual(picks["SMALL SUPERMARKET ALMATY KZ"], "transport")
   }
 
+  func testSkippedShopsComeLast() {
+    let shops = ["A", "B", "C", "D"].map { Ledger.Shop(key: $0, name: $0, count: 1, total: 1) }
+    XCTAssertEqual(CategorySuggestions.order(shops, skipped: ["A", "C"]).map(\.key), ["B", "D", "A", "C"])
+  }
+
   func testCategoryChoicesLeaveOutTheBanksOwn() {
     XCTAssertEqual(CategorySuggestions.choices(["food", "transfers", "fees", "cash", "other", "games"]), ["food", "games"])
   }
