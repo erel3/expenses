@@ -27,7 +27,7 @@ public enum Library {
       // A file "Optimize Mac Storage" (or iOS) evicted is only a placeholder until asked for.
       try? FileManager.default.startDownloadingUbiquitousItem(at: url)
       do {
-        return try coordinatedRead(url, presenter: presenter)
+        return try coordinatedRead(url, presenter: presenter, conflicts: !isStatement(url))
       } catch {
         throw LibraryError("Cannot read \(url.lastPathComponent): \(error.localizedDescription)")
       }
@@ -40,14 +40,34 @@ public enum Library {
     urls.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
   }
 
-  public static func coordinatedRead(_ file: URL, presenter: NSFilePresenter? = nil) throws -> String {
+  /// `conflicts`: also the lines of iCloud's unresolved conflict versions of the file (two devices
+  /// wrote it before seeing each other's copy: iCloud keeps one, the other only as a version). The
+  /// files are append-only lines and a line read twice counts once, so the union loses nothing.
+  /// Versions are read, never resolved: they stay in iCloud until an owning install merges them
+  /// (ponytail: worth it if conflicts turn out to be common).
+  public static func coordinatedRead(_ file: URL, presenter: NSFilePresenter? = nil, conflicts: Bool = false) throws -> String {
     var result: Result<String, Error> = .failure(CocoaError(.fileReadUnknown))
     var coordination: NSError?
     NSFileCoordinator(filePresenter: presenter).coordinate(readingItemAt: file, options: [], error: &coordination) { url in
-      result = Result { try String(contentsOf: url, encoding: .utf8) }
+      result = Result {
+        let text = try String(contentsOf: url, encoding: .utf8)
+        guard conflicts else { return text }
+        let others = (NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? []).compactMap { version in
+          try? String(contentsOf: version.url, encoding: .utf8)
+        }
+        return ([text] + others).joined(separator: "\n")
+      }
     }
     if let coordination { throw coordination }
     return try result.get()
+  }
+}
+
+extension Library {
+  /// A statement file is written whole, once: never appended, so never a conflict to take lines from.
+  static func isStatement(_ file: URL) -> Bool {
+    let name = file.lastPathComponent
+    return name.hasPrefix("kaspi-") || name.hasPrefix("freedom-")
   }
 }
 
