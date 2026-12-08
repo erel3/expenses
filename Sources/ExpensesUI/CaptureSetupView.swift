@@ -50,6 +50,12 @@ public struct CaptureSetupView: View {
           Link(destination: Self.automationLink) {
             Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
           }
+          // The iCloud page in an in-app browser, as Safari opens it: handed straight to Shortcuts
+          // from the app, the link opened Shortcuts without the import (owner's iPhone,
+          // 2026-12-08); from Safari, Get Shortcut imported it.
+          #if os(iOS)
+          .environment(\.openURL, OpenURLAction { .systemAction($0, prefersInApp: true) })
+          #endif
           VStack(alignment: .leading, spacing: 6) {
             step(1, "Tap Add the Automation, then Add Shortcut in Shortcuts.")
             step(2, "Open it there and check it is on (Run Immediately).")
