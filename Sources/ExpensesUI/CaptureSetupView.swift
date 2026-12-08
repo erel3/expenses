@@ -57,7 +57,7 @@ public struct CaptureSetupView: View {
           }
           VStack(alignment: .leading, spacing: 6) {
             step(1, "Tap Add the Automation, choose Shortcuts, then Add Shortcut.")
-            step(2, "Open it there and check it is on (Run Immediately).")
+            step(2, "Check it is on in Shortcuts → Automation.")
             step(3, "It listens to Kaspi.kz, Freedom and Halyk: add or remove bank apps to match yours.")
           }
           .font(.subheadline)
