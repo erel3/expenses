@@ -52,9 +52,12 @@ struct CategoryPicker: View {
   }
 }
 
-/// One payment, opened from the Payments list: what, when, from where; its category (this
-/// payment, or every payment of its shop); its shop's payments; every correction the long press
-/// offers. Each choice is a correction line, as everywhere.
+/// One payment, opened from a list. What the screen is about is the payment: what, how much,
+/// when, its category; then what it says about the shop (how often, how much, the one before),
+/// the subscription it belongs to, and the notification the bank sent. Changing things is out of
+/// the way (owner, 2026-12-08: "it tries me to manage it"): the category is one menu row, the
+/// rest (fix the amount, hide, subscription, own account, delete) sits in the ⋯ menu. Each
+/// choice is a correction line, as everywhere.
 struct PaymentView: View {
   let feed: Feed
   let original: Push
@@ -67,72 +70,57 @@ struct PaymentView: View {
   @State private var fixing: Push?
   @State private var amountText = ""
   @State private var deleting: Push?
+  @State private var dropping: Subscription?
 
   private var push: Push { feed.current(original) }
   private var name: String { push.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? push.title }
+  private var canChange: Bool { feed.canCorrect && push.id != nil }
 
   var body: some View {
     let push = push
     let key = Feed.shopKey(push)
     let shop = key.map { feed.history(of: $0) } ?? []
+    let subscription = key.flatMap { key in feed.subscriptions.first { $0.key == key } }
     Form {
       Section {
-        VStack(alignment: .leading, spacing: 6) {
-          Text(name).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
-          HStack(alignment: .firstTextBaseline) {
-            Text(push.isMoneyIn ? "+" + Money.text(push.value ?? 0) : Money.text(push.value ?? 0))
-              .font(.largeTitle.bold().monospacedDigit())
-              .strikethrough(push.isHidden)
-            if let original = Money.original(push) {
-              Text(original).font(.title3.monospacedDigit()).foregroundStyle(.secondary)
-            }
-          }
-          if let note = status(push) { Text(note).font(.caption).foregroundStyle(.secondary) }
-        }
-        .padding(.vertical, 4)
-        if let date = push.date {
-          LabeledContent("When", value: push.isDateOnly
-            ? date.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.wide).year())
-            : date.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.wide).year().hour().minute()))
-        }
-        LabeledContent("From", value: PaymentView.source(push, calendar: calendar))
+        header(push)
+        category(push, key: key)
       }
-      if feed.canCorrect, push.id != nil, push.amount != nil {
-        Section {
-          CategoryPicker(title: "This payment", selection: push.shownCategory, feed: feed) {
-            feed.setCategory($0, of: push, everyPayment: false)
-          }
-          if key != nil {
-            CategoryPicker(title: "Every payment of this shop", selection: Feed.shopCategory(shop), feed: feed) {
-              feed.setCategory($0, of: push, everyPayment: true)
-            }
-          }
-          Button("New Category…") {
-            newCategory = ""
-            naming = key != nil
-          }
-        } header: {
-          Text("Category")
-        } footer: {
-          Text("A category for this payment wins over its shop's.")
-        }
-      }
-      if let key, !shop.isEmpty {
-        Section("Shop") {
-          NavigationLink {
-            ShopView(feed: feed, key: key, now: now, calendar: calendar)
-          } label: {
-            LabeledContent("\(shop.count) payment\(shop.count == 1 ? "" : "s")", value: Money.text(Ledger.total(shop)))
+      if let key, !shop.isEmpty { shopSection(push, key: key, shop: shop) }
+      if let subscription {
+        Section("Subscription") {
+          LabeledContent("Charged", value: subscription.cadence)
+          if !subscription.isStopped, let next = subscription.nextDate(calendar: calendar) {
+            LabeledContent("Next", value: Dates.day(next, now: now, calendar: calendar))
+          } else if subscription.isStopped {
+            LabeledContent("Next", value: "No charge when expected")
           }
         }
       }
-      if feed.canCorrect, push.id != nil { actions(push, key: key) }
+      Section("From the bank") {
+        LabeledContent("Source", value: PaymentView.source(push, calendar: calendar))
+        if !push.app.isEmpty, push.app != "Manual" {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(push.title).font(.callout.bold())
+            Text(push.body).font(.callout).foregroundStyle(.secondary)
+          }
+          .textSelection(.enabled)
+          .padding(.vertical, 2)
+        }
+      }
     }
     .formStyle(.grouped)
     .navigationTitle(name)
     #if os(iOS)
     .navigationBarTitleDisplayMode(.inline)
     #endif
+    .toolbar {
+      if canChange {
+        ToolbarItem(placement: .primaryAction) {
+          Menu { actions(push, key: key, subscription: subscription) } label: { Label("Change", systemImage: "ellipsis.circle") }
+        }
+      }
+    }
     .alert("New category", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
       TextField("Name, e.g. health", text: $newCategory)
       Button("Cancel", role: .cancel) { naming = nil }
@@ -151,42 +139,130 @@ struct PaymentView: View {
       Text("\(name): \(Money.text(push.value ?? 0)) now")
     }
     .deleteConfirmation($deleting, feed: feed)
+    .notSubscriptionConfirmation($dropping, feed: feed)
     // Deleted: nothing left to show.
     .onChange(of: feed.deleted.contains { $0.id == original.id }) { _, gone in if gone { dismiss() } }
   }
 
-  @ViewBuilder
-  private func actions(_ push: Push, key: String?) -> some View {
-    Section {
-      if push.transfer == true, let card = push.ownKey {
-        if push.kind == "own" {
-          Button("Not My Own Account (Spending)") { feed.apply(.notOwn(value: card)) }
-        } else {
-          Button("My Own Account (Not Spending)") { feed.apply(.own(value: card)) }
+  /// The icon, the shop, the amount, the day.
+  private func header(_ push: Push) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(alignment: .center, spacing: 12) {
+        CategoryIcon(category: push.shownCategory, size: 44)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(name).font(.headline).fixedSize(horizontal: false, vertical: true)
+          if let date = push.date {
+            Text(push.isDateOnly
+              ? date.formatted(Date.FormatStyle(timeZone: calendar.timeZone).weekday(.wide).day().month(.wide).year())
+              : date.formatted(Date.FormatStyle(timeZone: calendar.timeZone).weekday(.wide).day().month(.wide).year().hour().minute()))
+              .font(.subheadline).foregroundStyle(.secondary)
+          }
         }
       }
-      if let key, push.amount != nil, push.kind == nil {
-        if feed.subscriptions.contains(where: { $0.key == key }) {
-          Button("Not a Subscription") { feed.apply(.subscription(merchant: key, yes: false)) }
-        } else {
-          Button("Mark as Subscription") { feed.apply(.subscription(merchant: key, yes: true)) }
+      HStack(alignment: .firstTextBaseline) {
+        Text(push.isMoneyIn ? "+" + Money.text(push.value ?? 0) : Money.text(push.value ?? 0))
+          .font(.largeTitle.bold().monospacedDigit())
+          .strikethrough(push.isHidden)
+        if let original = Money.original(push) {
+          Text(original).font(.title3.monospacedDigit()).foregroundStyle(.secondary)
         }
       }
-      if push.amount != nil {
-        Button("Fix Amount…") {
-          amountText = String(Int((push.value ?? 0).rounded()))
-          fixing = push
-        }
-      }
-      if let id = push.id {
-        if push.isHidden {
-          Button("Unhide") { feed.apply(.unhide(id: id)) }
-        } else {
-          Button("Hide (Not Counted)") { feed.apply(.hide(id: id)) }
-        }
-      }
-      Button("Delete…", role: .destructive) { deleting = push }
+      if let note = status(push) { Text(note).font(.caption).foregroundStyle(.secondary) }
     }
+    .padding(.vertical, 4)
+  }
+
+  /// The category as one row: a menu to change it for this payment or for the whole shop.
+  @ViewBuilder
+  private func category(_ push: Push, key: String?) -> some View {
+    let current = push.shownCategory
+    let shown = Label(current.capitalized, systemImage: CategoryStyle(current, look: feed.looks[current]).symbol)
+    if canChange, push.amount != nil {
+      Menu {
+        Menu("This Payment") { categoryChoices(current) { feed.setCategory($0, of: push, everyPayment: false) } }
+        if key != nil {
+          Menu("Every Payment of This Shop") { categoryChoices(current) { feed.setCategory($0, of: push, everyPayment: true) } }
+        }
+        Button("New Category…") {
+          newCategory = ""
+          naming = key != nil
+        }
+      } label: {
+        LabeledContent("Category") { shown }
+      }
+    } else {
+      LabeledContent("Category") { shown }
+    }
+  }
+
+  private func categoryChoices(_ current: String, pick: @escaping (String) -> Void) -> some View {
+    ForEach(feed.categories, id: \.self) { name in
+      Button { pick(name) } label: {
+        Label(name.capitalized, systemImage: name == current ? "checkmark" : CategoryStyle(name, look: feed.looks[name]).symbol)
+      }
+    }
+  }
+
+  /// What this payment says about its shop: how often, how much, the one before it.
+  private func shopSection(_ push: Push, key: String, shop: [Push]) -> some View {
+    let total = Ledger.total(shop)
+    let date = push.date ?? now
+    // `shop` is newest first: the first one older than this payment.
+    let before = shop.first { ($0.date ?? .distantFuture) < date && $0.id != push.id }
+    let month = Month(date, calendar: calendar)
+    let inMonth = shop.filter { $0.date.map { Month($0, calendar: calendar) == month } ?? false }
+    return Section {
+      NavigationLink {
+        ShopView(feed: feed, key: key, now: now, calendar: calendar)
+      } label: {
+        LabeledContent(shop.count == 1 ? "1 payment" : "\(shop.count) payments", value: Money.text(total))
+      }
+      if shop.count > 1 {
+        LabeledContent("Usually", value: Money.text(total / Double(shop.count)))
+      }
+      if let before, let day = before.date {
+        LabeledContent("The one before", value: "\(Dates.day(day, now: now, calendar: calendar)) · \(Money.text(before.value ?? 0))")
+      }
+      if inMonth.count > 1 {
+        LabeledContent("\(Dates.monthName(month, calendar: calendar))", value: "\(inMonth.count) times · \(Money.text(Ledger.total(inMonth)))")
+      }
+    } header: {
+      Text("At this shop")
+    }
+  }
+
+  /// The ⋯ menu: everything that changes the payment besides its category.
+  @ViewBuilder
+  private func actions(_ push: Push, key: String?, subscription: Subscription?) -> some View {
+    if push.amount != nil {
+      Button("Fix Amount…", systemImage: "pencil") {
+        amountText = String(Int((push.value ?? 0).rounded()))
+        fixing = push
+      }
+    }
+    if let id = push.id {
+      if push.isHidden {
+        Button("Unhide", systemImage: "eye") { feed.apply(.unhide(id: id)) }
+      } else {
+        Button("Hide (Not Counted)", systemImage: "eye.slash") { feed.apply(.hide(id: id)) }
+      }
+    }
+    if let key, push.amount != nil, push.kind == nil {
+      if let subscription {
+        Button("Not a Subscription…", systemImage: "repeat") { dropping = subscription }
+      } else {
+        Button("Mark as Subscription", systemImage: "repeat") { feed.apply(.subscription(merchant: key, yes: true)) }
+      }
+    }
+    if push.transfer == true, let card = push.ownKey {
+      if push.kind == "own" {
+        Button("Not My Own Account (Spending)", systemImage: "person") { feed.apply(.notOwn(value: card)) }
+      } else {
+        Button("My Own Account (Not Spending)", systemImage: "person.crop.circle.badge.checkmark") { feed.apply(.own(value: card)) }
+      }
+    }
+    Divider()
+    Button("Delete…", systemImage: "trash", role: .destructive) { deleting = push }
   }
 
   private func saveNew(everyPayment: Bool) {
