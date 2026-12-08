@@ -269,19 +269,6 @@ final class RenderTests: XCTestCase {
   /// Sample mode: a full app from made-up notifications, changes in memory only, the real
   /// payments back when it ends.
   @MainActor
-  /// The heavy-user sample (here one year, the app offers 20) reads like the small one and says
-  /// how long it took; ending it puts the real payments back.
-  func testAHistorySizedSampleIsReadAndTimed() async throws {
-    let feed = Feed(pushes: Self.pushes)
-    await feed.startSample(years: 1)
-    XCTAssertTrue(feed.isSample)
-    XCTAssertGreaterThan(feed.pushes.count, 10_000)
-    XCTAssertNotNil(feed.timing.read)
-    XCTAssertTrue(feed.timing.text.contains("in memory"), feed.timing.text)
-    feed.endSample()
-    XCTAssertEqual(feed.pushes, Self.pushes)
-  }
-
   func testSampleDataComesAndGoes() async throws {
     let reader = Reader()
     let feed = Feed(pushes: Self.pushes)

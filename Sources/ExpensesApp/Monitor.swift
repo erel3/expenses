@@ -31,9 +31,7 @@ final class Monitor {
 
   init() {
     // The last reading at once; the first read replaces it.
-    let start = ContinuousClock.now
     if let kept = try? store?.launch() { feed.show(kept) }
-    feed.timing.launch = ContinuousClock.now - start
     showKeptHistory()
   }
 
@@ -135,9 +133,7 @@ final class Monitor {
     // corrections and the numbers stay the same as `just reparse`.
     let outcome: Reader.Outcome
     do {
-      let start = ContinuousClock.now
       outcome = try await reader.read(folder)
-      if outcome.reading != nil { feed.timing.read = ContinuousClock.now - start }
     } catch {
       feed.problem = error.localizedDescription
       return
@@ -149,9 +145,7 @@ final class Monitor {
     }
     if let reading = outcome.reading {
       // What the screens look up, made here off the main thread (seconds' worth at 20 years).
-      let start = ContinuousClock.now
       let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value
-      feed.timing.overview = ContinuousClock.now - start
       readShown = true
       feed.show(reading, overview: overview)
       feed.teacher = Teacher(loaded: outcome.loaded)
