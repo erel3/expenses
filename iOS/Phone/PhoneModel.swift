@@ -33,7 +33,9 @@ final class PhoneModel {
 
   private init() {
     // The last reading at once (no empty screen while the first read runs, seconds on an iPhone).
+    let start = ContinuousClock.now
     if let kept = try? store?.launch() { feed.show(kept) }
+    feed.timing.launch = ContinuousClock.now - start
     showKeptHistory()
     feed.applyAll = { [weak self] corrections in
       // Many at once (Mark All Seen): every line written, then one read.
@@ -150,7 +152,9 @@ final class PhoneModel {
     }
     let outcome: Reader.Outcome
     do {
+      let start = ContinuousClock.now
       outcome = try await reader.read(folder)
+      if outcome.reading != nil { feed.timing.read = ContinuousClock.now - start }
     } catch {
       feed.problem = error.localizedDescription
       return
@@ -162,7 +166,9 @@ final class PhoneModel {
     feed.updated = .now
     if let reading = outcome.reading {
       // What the screens look up, made here off the main thread (seconds' worth at 20 years).
+      let start = ContinuousClock.now
       let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value
+      feed.timing.overview = ContinuousClock.now - start
       readShown = true
       feed.show(reading, overview: overview)
       feed.teacher = Teacher(loaded: outcome.loaded)

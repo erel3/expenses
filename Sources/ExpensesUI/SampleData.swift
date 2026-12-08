@@ -1,4 +1,5 @@
 import ExpensesCore
+import ExpensesTesting
 import SwiftUI
 
 /// What sample mode keeps aside: the made-up texts with every change made to them, its own
@@ -17,10 +18,21 @@ extension Feed {
   /// The app with about two months of made-up payments (`Sample`), read by the real parser on a
   /// reader of its own. Corrections, typed payments and rules work, on the sample texts in memory:
   /// nothing reaches iCloud, the widget or the notifications. For App Review and a new user.
-  public func startSample(reader: Reader = Reader(), now: Date = .now) async {
+  /// `years`: instead, that many years of a heavy user's made-up history (`History`: 1 040
+  /// notifications a month, statements), to measure the app at that size on this device.
+  public func startSample(reader: Reader = Reader(), now: Date = .now, years: Int? = nil) async {
     guard !isSample else { return }
     let before = Reading(feed: self)
-    sample = SampleSession(loaded: Sample.loaded(now: now), reader: reader, before: before, teacher: teacher,
+    let loaded = if let years {
+      await Task.detached(priority: .userInitiated) {
+        let history = History(years: years, statementYears: min(10, years))
+        return Loaded(data: history.data, edits: history.editsText)
+      }.value
+    } else {
+      Sample.loaded(now: now)
+    }
+    guard !isSample else { return }
+    sample = SampleSession(loaded: loaded, reader: reader, before: before, teacher: teacher,
                            applyAll: applyAll, add: add, changeRule: changeRule)
     isSample = true
     applyAll = { [weak self] corrections in
@@ -51,9 +63,15 @@ extension Feed {
 
   private func readSample() async {
     guard let loaded = sample?.loaded, let reader = sample?.reader else { return }
+    let clock = ContinuousClock()
+    let start = clock.now
     let reading = await reader.read(loaded)
+    let read = clock.now - start
+    let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value
+    timing.read = read
+    timing.overview = clock.now - start - read
     guard isSample else { return }
-    display(reading)
+    display(reading, overview: overview)
     teacher = Teacher(loaded: loaded)
     updated = .now
     problem = nil
@@ -81,6 +99,8 @@ extension Reading {
 /// Settings → Sample Data.
 struct SampleSection: View {
   let feed: Feed
+  @State private var developer = false
+  @State private var starting = false
 
   var body: some View {
     Section {
@@ -88,10 +108,25 @@ struct SampleSection: View {
         Button("End Sample Data") { feed.endSample() }
       } else {
         Button("Try Sample Data") { Task { await feed.startSample() } }
+        if developer {
+          // Outside App Store installs: the app at a heavy user's size, measured below.
+          Button(starting ? "Making 20 Years…" : "Try 20 Years of Sample Data") {
+            starting = true
+            Task {
+              await feed.startSample(years: 20)
+              starting = false
+            }
+          }
+          .disabled(starting)
+        }
+      }
+      if developer {
+        LabeledContent("This device", value: feed.timing.text).font(.caption)
       }
     } footer: {
       Text("Two months of made-up bank notifications, read as real ones. Try anything: nothing is saved, and your own payments come back when it ends.")
     }
+    .task { developer = await Timing.isDeveloperBuild() }
   }
 }
 

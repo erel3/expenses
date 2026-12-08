@@ -31,7 +31,7 @@ let package = Package(
       swiftSettings: swift6
     ),
     // Views the app and the widget share.
-    .target(name: "ExpensesUI", dependencies: ["ExpensesCore"], path: "Sources/ExpensesUI", swiftSettings: swift6),
+    .target(name: "ExpensesUI", dependencies: ["ExpensesCore", "ExpensesTesting"], path: "Sources/ExpensesUI", swiftSettings: swift6),
     // The background app; `just app` wraps it and the widget into dist/Expenses.app.
     .executableTarget(
       name: "ExpensesApp",
@@ -49,7 +49,8 @@ let package = Package(
       // then runs the @main Widget. Entered at main directly, the widget traps at launch (Batteries).
       linkerSettings: [.unsafeFlags(["-Xlinker", "-application_extension", "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
     ),
-    // Made-up histories of any size for the perf and property tests (no real data).
+    // Made-up histories of any size for the perf and property tests (no real data), and for the
+    // apps' 20-year sample outside App Store installs (Settings → Sample Data).
     .target(name: "ExpensesTesting", path: "Tests/ExpensesTesting", swiftSettings: swift6),
     // Golden/: parse.js's recorded answers (record.mjs) the Swift parser is held to.
     .testTarget(

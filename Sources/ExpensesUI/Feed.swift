@@ -53,6 +53,8 @@ public final class Feed {
   public var base = Currency.tenge
   /// Payments still waiting for an exchange rate: out of the totals until one comes.
   public var unconverted = 0
+  /// How long this device's launch, read and overview took (Settings, outside App Store installs).
+  public var timing = Timing()
   /// Set by the app to open the Add Expense form (the Control Center control).
   public var wantsAdd = false
   /// Saves a rule change (appended to the app's rules file, then read again); nil: read only.
