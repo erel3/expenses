@@ -9,8 +9,9 @@ import FoundationModels
 /// (owner, 2026-12-08: no fallback for now), and only as suggestions the owner approves; each
 /// approved one is a merchant correction ("every <shop>"). Nothing leaves the device.
 enum CategorySuggestions {
-  /// Shops per request: the names and the answer fit the model's context with room to spare.
-  static let batch = 15
+  /// Shops per request and per page of the sheet: few enough to check one by one (owner,
+  /// 2026-12-08: one Apply for hundreds is too easy to get wrong).
+  static let batch = 10
   /// What the model answers when no category fits, or it is not sure.
   static let none = "none"
 
@@ -76,92 +77,141 @@ enum CategorySuggestions {
   }
 }
 
-/// Settings → Categories → Suggest Categories: shops without a category, most spent first, asked
-/// of the model a batch at a time; every suggestion shows as it comes, checked, its category
-/// changeable. Apply writes "every <shop>" for the checked ones; the rest is left as it was.
+/// Settings → Categories → Suggest Categories: shops without a category, most spent first, ten
+/// at a time (owner, 2026-12-08). Each shows its whole name, its payments (tap: the shop's screen)
+/// and the model's category, changeable, checked; "Apply and Next" writes "every <shop>" for this
+/// page's checked ones only, "Skip" goes on without writing. The model asks the page shown and
+/// the next one ahead.
 struct CategorySuggestionsView: View {
   let feed: Feed
   @Environment(\.dismiss) private var dismiss
   @State private var shops: [Ledger.Shop] = []
+  @State private var examples: [(name: String, category: String)] = []
+  /// The model's picks, then the owner's changes, by shop key.
   @State private var picks: [String: String] = [:]
-  @State private var skipped: Set<String> = []
-  @State private var asked = 0
+  @State private var unchecked: Set<String> = []
+  /// The first shop of the page shown.
+  @State private var start = 0
+  /// Pages (by first shop) the model was asked for.
+  @State private var asked: Set<Int> = []
+  @State private var loaded = false
 
   var body: some View {
     NavigationStack {
       List {
         Section {
-          if asked < shops.count {
-            ProgressView(value: Double(asked), total: Double(max(shops.count, 1))) {
-              Text("Asking Apple Intelligence: \(asked) of \(shops.count) shops")
-            }
+          if !loaded {
+            ProgressView("Finding shops…")
+          } else if page.isEmpty {
+            Text(shops.isEmpty ? "Every shop has a category." : "That was the last of \(shops.count) shops.")
           } else {
-            Text("\(picks.count) of \(shops.count) shops got a suggestion.")
+            HStack {
+              Text("Shops \(start + 1)–\(start + page.count) of \(shops.count)").font(.headline)
+              Spacer()
+              if !asked.contains(start) || thinking { ProgressView().controlSize(.small) }
+            }
           }
         } footer: {
-          Text("Runs on this device. Each checked shop gets its category for every payment, past and future.")
+          Text("Apple Intelligence on this device. A checked shop gets its category for every payment, past and future.")
         }
-        Section {
-          ForEach(shops.filter { picks[$0.key] != nil }) { shop in
-            row(shop)
-          }
+        ForEach(page) { shop in
+          Section { row(shop) }
         }
       }
       .navigationTitle("Suggest Categories")
+      #if os(iOS)
+      .navigationBarTitleDisplayMode(.inline)
+      #endif
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Apply \(chosen.count)") {
-            feed.apply(chosen.map { Correction.merchantCategory(merchant: $0.key, value: $0.value) })
-            dismiss()
+        ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+      }
+      .safeAreaInset(edge: .bottom) {
+        if !page.isEmpty {
+          HStack {
+            Button("Skip") { start += page.count }
+              .buttonStyle(.bordered)
+            Spacer()
+            Button(chosen.isEmpty ? "Next" : "Apply \(chosen.count) and Next") {
+              if !chosen.isEmpty { feed.apply(chosen.map { Correction.merchantCategory(merchant: $0.key, value: $0.value) }) }
+              start += page.count
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!feed.canCorrect)
           }
-          .disabled(chosen.isEmpty || !feed.canCorrect)
+          .padding()
+          .background(.bar)
         }
       }
       .environment(\.categoryLooks, feed.looks)
-      .task { await suggest() }
+      .task {
+        shops = Ledger.uncategorized(feed.pushes)
+        examples = CategorySuggestions.examples(feed.pushes)
+        loaded = true
+      }
+      .task(id: "\(loaded)-\(start)") {
+        guard loaded else { return }
+        await ask(start)
+        await ask(start + CategorySuggestions.batch)
+      }
     }
     #if os(macOS)
-    .frame(minWidth: 520, minHeight: 560)
+    .frame(minWidth: 520, minHeight: 600)
     #endif
   }
 
-  private var chosen: [String: String] { picks.filter { !skipped.contains($0.key) } }
+  private var page: [Ledger.Shop] { Array(shops.dropFirst(start).prefix(CategorySuggestions.batch)) }
+  private var thinking: Bool { !asked.contains(start + CategorySuggestions.batch) && start + CategorySuggestions.batch < shops.count }
 
-  private func row(_ shop: Ledger.Shop) -> some View {
-    HStack(spacing: 10) {
-      Toggle("", isOn: Binding(get: { !skipped.contains(shop.key) }, set: { on in
-        if on { skipped.remove(shop.key) } else { skipped.insert(shop.key) }
-      }))
-      .labelsHidden()
-      VStack(alignment: .leading, spacing: 2) {
-        Text(shop.name).lineLimit(1)
-        Text("\(shop.count) payment\(shop.count == 1 ? "" : "s") · \(Money.text(shop.total))")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      Spacer()
-      Picker("Category", selection: Binding(get: { picks[shop.key] ?? "" }, set: { picks[shop.key] = $0 })) {
-        ForEach(CategorySuggestions.choices(feed.categories), id: \.self) { name in
-          Label(name.capitalized, systemImage: feed.looks[name]?.symbol ?? "tag").tag(name)
-        }
-      }
-      .labelsHidden()
-      .fixedSize()
-    }
+  /// This page's checked shops that have a category.
+  private var chosen: [String: String] {
+    Dictionary(uniqueKeysWithValues: page.compactMap { shop in
+      picks[shop.key].flatMap { unchecked.contains(shop.key) ? nil : (shop.key, $0) }
+    })
   }
 
-  /// A batch at a time, so suggestions show while the rest are asked; leaving the sheet stops it.
-  private func suggest() async {
-    shops = Ledger.uncategorized(feed.pushes)
-    let categories = CategorySuggestions.choices(feed.categories)
-    let examples = CategorySuggestions.examples(feed.pushes)
-    var start = 0
-    while start < shops.count, !Task.isCancelled {
-      let part = Array(shops[start..<min(start + CategorySuggestions.batch, shops.count)])
-      let answer = await CategorySuggestions.ask(part, categories: categories, examples: examples)
-      picks.merge(answer) { old, _ in old }
-      start += part.count
-      asked = start
+  private func row(_ shop: Ledger.Shop) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      NavigationLink {
+        ShopView(feed: feed, key: shop.key, now: .now, calendar: .current)
+      } label: {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(shop.name).fixedSize(horizontal: false, vertical: true)
+          Text("\(shop.count) payment\(shop.count == 1 ? "" : "s") · \(Money.text(shop.total))")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      HStack {
+        Toggle("Apply", isOn: Binding(get: { picks[shop.key] != nil && !unchecked.contains(shop.key) }, set: { on in
+          if on { unchecked.remove(shop.key) } else { unchecked.insert(shop.key) }
+        }))
+        .disabled(picks[shop.key] == nil)
+        .fixedSize()
+        Spacer()
+        Picker("Category", selection: Binding(get: { picks[shop.key] ?? "" }, set: { value in
+          picks[shop.key] = value.isEmpty ? nil : value
+          unchecked.remove(shop.key)
+        })) {
+          if picks[shop.key] == nil { Text(asked.contains(start) ? "No suggestion" : "Asking…").tag("") }
+          ForEach(CategorySuggestions.choices(feed.categories), id: \.self) { name in
+            Label(name.capitalized, systemImage: CategoryStyle(name, look: feed.looks[name]).symbol).tag(name)
+          }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+      }
+      .buttonStyle(.borderless) // the toggle and the menu are their own taps, not the row's link
     }
+    .padding(.vertical, 2)
+  }
+
+  /// The model's picks for the page starting at `first`, once; the owner's picks stay.
+  private func ask(_ first: Int) async {
+    guard first < shops.count, !asked.contains(first) else { return }
+    let part = Array(shops.dropFirst(first).prefix(CategorySuggestions.batch))
+    let answer = await CategorySuggestions.ask(part, categories: CategorySuggestions.choices(feed.categories), examples: examples)
+    guard !Task.isCancelled else { return }
+    picks.merge(answer) { mine, _ in mine }
+    asked.insert(first)
   }
 }

@@ -236,6 +236,24 @@ final class RenderTests: XCTestCase {
     try renderWindow(ExpensesView(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }
 
+  /// A payment opened from the list, and its shop: the whole long name, the shop's category.
+  func testPaymentAndShopRender() throws {
+    let long = "TOO \"VERY LONG RESTAURANT NAME ALMATY MEGA CENTER\""
+    let visits = [4500.0, 3200, 2800].enumerated().map { index, value in
+      var push = Self.payment("2026-11-\(10 + index)T13:00:00+05:00", long, index == 0 ? "shopping" : "food", value)
+      push.recurring = "VERY LONG RESTAURANT NAME ALMATY MEGA CENTER"
+      push.id = "v\(index)"
+      return push
+    }
+    let shopFeed = Feed(pushes: Self.pushes + visits, updated: Self.now)
+    shopFeed.applyAll = { _ in }
+    XCTAssertEqual(Feed.shopCategory(visits), "food", "most of its payments")
+    try renderWindow(NavigationStack { PaymentView(feed: shopFeed, original: visits[0], now: Self.now, calendar: Self.calendar) },
+                     name: "payment")
+    try renderWindow(NavigationStack { ShopView(feed: shopFeed, key: visits[0].recurring!, now: Self.now, calendar: Self.calendar) },
+                     name: "shop")
+  }
+
   /// Sample mode: a full app from made-up notifications, changes in memory only, the real
   /// payments back when it ends.
   @MainActor

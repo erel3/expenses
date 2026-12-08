@@ -316,7 +316,15 @@ public struct ExpensesView<Settings: View>: View {
         Section {
           // Identified by the push itself: offsets repeat from one day section to the next, and List
           // then reused another day's row (seen in the render test).
-          ForEach(day.payments, id: \.self) { push in row(push) }
+          // A tap opens the payment (category, its shop, corrections); the long press stays a shortcut.
+          ForEach(day.payments, id: \.self) { push in
+            NavigationLink {
+              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
+            } label: {
+              row(push)
+            }
+            .contextMenu { corrections(push) }
+          }
         } header: {
           HStack {
             Text(Dates.day(day.start, now: now, calendar: calendar))
@@ -353,16 +361,6 @@ public struct ExpensesView<Settings: View>: View {
     }
   }
 
-  /// "Kaspi.kz · 13:05"; a statement row "Kaspi statement" with no time (the bank gives the day),
-  /// or "Kaspi" with its push's time when one was merged into it.
-  private func source(_ push: Push) -> String {
-    let app = push.isStatement && !push.isDateOnly ? String(push.app.dropLast(" statement".count)) : push.app
-    let time = push.isDateOnly ? nil : push.date.map { Dates.time($0, calendar: calendar) }
-    // A typed entry the statement absorbed is said so, never silent.
-    let merged = (push.merged ?? []).contains("Manual") ? "merged with your entry" : nil
-    return [app, time, merged].compactMap { $0 }.joined(separator: " · ")
-  }
-
   /// "Is this your own card?" for transfers to a card or another bank: counted as spending until
   /// answered (owner, 2026-12-03), so nothing is lost while it waits.
   private func ownQuestion(_ question: OwnQuestion) -> some View {
@@ -390,13 +388,7 @@ public struct ExpensesView<Settings: View>: View {
   }
 
   private func setCategory(_ value: String, of push: Push, everyPayment: Bool) {
-    if everyPayment, let merchant = push.merchant, !merchant.isEmpty {
-      // The name as it recurs ("SPOTIFY", not "Spotify P4940B0AF8"): it covers the next invoice too.
-      let key = push.recurring.flatMap { $0.isEmpty ? nil : $0 } ?? merchant.uppercased()
-      feed.apply(.merchantCategory(merchant: key, value: value))
-    } else if let id = push.id {
-      feed.apply(.category(id: id, value: value))
-    }
+    feed.setCategory(value, of: push, everyPayment: everyPayment)
   }
 
   /// Right click on the Mac, a long press on the iPhone. Nothing captured is ever changed: each
@@ -473,7 +465,7 @@ public struct ExpensesView<Settings: View>: View {
       CategoryIcon(category: push.shownCategory)
       VStack(alignment: .leading, spacing: 2) {
         Text(push.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? push.title).lineLimit(1)
-        Text(source(push)).font(.caption).foregroundStyle(.secondary)
+        Text(PaymentView.source(push, calendar: calendar)).font(.caption).foregroundStyle(.secondary)
       }
       Spacer()
       VStack(alignment: .trailing, spacing: 2) {
@@ -493,7 +485,6 @@ public struct ExpensesView<Settings: View>: View {
     .padding(.vertical, 2)
     .opacity(push.isHidden || push.isNotSpending ? 0.45 : 1)
     .contentShape(Rectangle())
-    .contextMenu { corrections(push) }
   }
 
   // MARK: Subscriptions
