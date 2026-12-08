@@ -73,7 +73,8 @@ public struct Push: Codable, Hashable, Sendable {
     self.dateOnly = dateOnly
   }
 
-  public var isStatement: Bool { app == "Kaspi statement" }
+  /// A row of a bank statement ("Kaspi statement", "Freedom statement").
+  public var isStatement: Bool { app.hasSuffix(" statement") }
   public var isDateOnly: Bool { dateOnly == true }
 
   public var isHidden: Bool { hidden == true }

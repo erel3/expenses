@@ -76,12 +76,15 @@ public final class Parser {
   /// Every data file's text joined -> every push, oldest first, probes and repeats dropped, the
   /// corrections in `edits` (every edits file's text joined) applied, read by the rules in force
   /// (`rules`: every rules file's text joined).
-  public func reparse(_ text: String, edits: String = "", rules: String = "") throws -> [Push] {
+  /// `rates`: monthly rates against the tenge, for Freedom statement payments in another currency
+  /// (parse.js `freedomTenge`); without them those share the bank's tenge by amount.
+  public func reparse(_ text: String, edits: String = "", rules: String = "", rates: MonthlyRates = [:]) throws -> [Push] {
     var thrown: String?
     context.exceptionHandler = { _, value in thrown = value?.toString() }
     let notes = JSValue(newArrayIn: context) as Any
     let gone = JSValue(newArrayIn: context) as Any
-    let result = reparseLines.call(withArguments: [text, edits, notes, rules, gone])
+    let ratesText = (try? JSONEncoder().encode(rates)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "{}"
+    let result = reparseLines.call(withArguments: [text, edits, notes, rules, gone, ratesText])
     let stringify = context.objectForKeyedSubscript("JSON")
     let json = stringify?.invokeMethod("stringify", withArguments: [result as Any])
     if let thrown { throw ParserError.result(thrown) }

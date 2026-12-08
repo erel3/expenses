@@ -354,9 +354,9 @@ public struct ExpensesView<Settings: View>: View {
   }
 
   /// "Kaspi.kz · 13:05"; a statement row "Kaspi statement" with no time (the bank gives the day),
-  /// or with its push's time when one was merged into it.
+  /// or "Kaspi" with its push's time when one was merged into it.
   private func source(_ push: Push) -> String {
-    let app = push.isStatement ? (push.isDateOnly ? "Kaspi statement" : "Kaspi") : push.app
+    let app = push.isStatement && !push.isDateOnly ? String(push.app.dropLast(" statement".count)) : push.app
     let time = push.isDateOnly ? nil : push.date.map { Dates.time($0, calendar: calendar) }
     // A typed entry the statement absorbed is said so, never silent.
     let merged = (push.merged ?? []).contains("Manual") ? "merged with your entry" : nil

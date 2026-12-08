@@ -91,7 +91,7 @@ final class Monitor {
     }
   }
 
-  /// Kaspi Gold statements (PDF) into the Expenses folder, then read again. One line per file.
+  /// Bank statements (PDF) into the Expenses folder, then read again. One line per file.
   /// Then reads, and adds what the merge did.
   func importStatements(_ pdfs: [URL]) async -> [String] {
     guard let parser = try? Parser() else { return ["parse.js is missing"] }

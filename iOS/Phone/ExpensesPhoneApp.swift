@@ -36,7 +36,9 @@ struct RootView: View {
         Text("One automation in the Shortcuts app saves every bank notification.")
       }
       Section("Statements") {
-        Button("Import Kaspi Statements…") { importing = true }
+        Button("Import Statements…") { importing = true }
+      } footer: {
+        Text("Kaspi Gold or Freedom Deposit Card statements, PDF in any language.")
       }
       Section {
         Toggle("Notify About Subscriptions", isOn: Binding(get: { notifies }, set: {

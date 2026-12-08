@@ -80,6 +80,12 @@ public enum Converter {
     }
   }
 
+  /// The months of statement payments in another currency (Freedom gives no tenge for them).
+  public static func foreignStatementMonths(_ pushes: [Push]) -> Set<String> {
+    Set(pushes.filter { $0.isStatement && $0.amount != nil && Currency.code($0.currency) != Currency.tenge }
+      .map { String($0.time.prefix(7)) })
+  }
+
   /// The months a list of payments needs rates for.
   public static func months(_ pushes: [Push]) -> Set<String> {
     Set(pushes.filter { $0.amount != nil }.map { String($0.time.prefix(7)) })
@@ -111,6 +117,11 @@ public enum RateSource {
   static func cacheURL(_ base: String) -> URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
       .appending(path: "com.akim.expenses").appending(path: "rates-\(base.lowercased()).json")
+  }
+
+  /// The rates kept so far, no network.
+  public static func cached(base: String) -> MonthlyRates {
+    (try? Data(contentsOf: cacheURL(base))).flatMap { try? JSONDecoder().decode(Cache.self, from: $0) }?.months ?? [:]
   }
 
   /// The rates of `months` the source has, from the cache or the network; a month the network did

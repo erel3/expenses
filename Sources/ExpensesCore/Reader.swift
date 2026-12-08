@@ -108,7 +108,17 @@ public actor Reader {
 
   /// One read of these texts (the files' or `Sample`'s), never touching a file.
   public func read(_ loaded: Loaded) async throws -> Reading {
-    var pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules)
+    // Statement payments in another currency share the tenge the bank gave by their rates: the
+    // cached ones first; a month not cached yet is fetched and read again (once per month).
+    let cached = RateSource.cached(base: Currency.tenge)
+    var pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules, rates: cached)
+    let wanted = Converter.foreignStatementMonths(pushes).filter { $0 >= RateSource.first && cached[$0] == nil }
+    if !wanted.isEmpty {
+      let rates = await RateSource.rates(base: Currency.tenge, months: wanted)
+      if rates.count > cached.count {
+        pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules, rates: rates)
+      }
+    }
     // parse.js state of this reparse, taken before the network wait below.
     var subscriptions = (try? parser.subscriptions()) ?? []
     let report = parser.report

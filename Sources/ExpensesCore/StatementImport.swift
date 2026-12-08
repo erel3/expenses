@@ -1,8 +1,9 @@
 import Foundation
 import PDFKit
 
-/// A Kaspi Gold statement (PDF) into the container: its text through PDFKit, its rows through
-/// parse.js `parseStatement`, written as `kaspi-<from>_<to>-<install id>.json`. The same statement
+/// A bank statement (PDF: Kaspi Gold, Freedom Deposit Card; Russian, Kazakh or English) into the
+/// container: its text through PDFKit, its rows through parse.js `parseStatement`, written as
+/// `<bank>-<from>_<to>[-<language>]-<install id>.json` ("kaspi-…", "freedom-…-en-…"). The same statement
 /// again on this install replaces its own file; on another device it is that install's file (one
 /// writer per file), and the two copies meet as overlapping statements do: through the rows' ids,
 /// each day from the latest issued. parse.js merges the pushes and manual entries of the days a
@@ -15,9 +16,27 @@ public enum StatementImport {
     public let to: String
   }
 
+  /// A Kaspi statement's plain text (every page joined; its stored rows are that text). Any other
+  /// PDF as its layout: "layout", then "page\ty\tx\ttext" per line of text PDFKit finds (y from the
+  /// bottom, the line's middle; x its left edge), which parse.js puts back into rows (`layoutRows`):
+  /// Freedom wraps a row's details around it, and the plain text mixes neighbouring rows up.
   public static func text(of pdf: URL) throws -> String {
     guard let document = PDFDocument(url: pdf) else { throw LibraryError("\(pdf.lastPathComponent) is not a PDF") }
-    return (0..<document.pageCount).map { document.page(at: $0)?.string ?? "" }.joined(separator: "\n")
+    let plain = (0..<document.pageCount).map { document.page(at: $0)?.string ?? "" }.joined(separator: "\n")
+    if plain.contains("Kaspi") { return plain }
+    var lines = ["layout"]
+    for index in 0..<document.pageCount {
+      guard let page = document.page(at: index),
+            let all = page.selection(for: page.bounds(for: .mediaBox)) else { continue }
+      for line in all.selectionsByLine() {
+        let text = (line.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+          .replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
+        guard !text.isEmpty else { continue }
+        let bounds = line.bounds(for: page)
+        lines.append(String(format: "%d\t%.1f\t%.1f\t", index + 1, bounds.midY, bounds.minX) + text)
+      }
+    }
+    return lines.joined(separator: "\n")
   }
 
   /// Writes the statement into `folder` (the container). Only the importing install writes it.
@@ -27,7 +46,10 @@ public enum StatementImport {
           let from = header["from"] as? String, let to = header["to"] as? String else {
       throw LibraryError("\(pdf.lastPathComponent): no statement period")
     }
-    let file = folder.appending(path: "kaspi-\(from)_\(to)-\(id).json")
+    // "kaspi-gold" -> "kaspi"; a Kazakh or English copy is a file of its own.
+    let bank = (header["statement"] as? String ?? "kaspi-gold").split(separator: "-").first.map(String.init) ?? "kaspi"
+    let language = (header["language"] as? String).map { "-\($0)" } ?? ""
+    let file = folder.appending(path: "\(bank)-\(from)_\(to)\(language)-\(id).json")
     var coordination: NSError?
     var failure: Error?
     NSFileCoordinator().coordinate(writingItemAt: file, options: .forReplacing, error: &coordination) { url in

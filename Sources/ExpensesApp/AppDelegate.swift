@@ -42,12 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window?.makeKeyAndOrderFront(nil)
   }
 
-  /// Kaspi Gold statements chosen in an open panel (several at once); the result in an alert.
+  /// Bank statements (Kaspi Gold, Freedom Deposit Card) chosen in an open panel (several at once); the result in an alert.
   private func importStatements() {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.pdf]
     panel.allowsMultipleSelection = true
-    panel.message = "Kaspi Gold statements (Kaspi.kz → Gold → Statement, PDF)"
+    panel.message = "Kaspi Gold or Freedom Deposit Card statements (PDF, any language)"
     guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
     Task {
       let lines = await monitor.importStatements(panel.urls)
@@ -103,7 +103,7 @@ struct MacSettings: View {
 
   var body: some View {
     Section("Statements") {
-      Button("Import Kaspi Statements…", action: importStatements)
+      Button("Import Statements…", action: importStatements)
     }
     Section {
       Toggle("Open at Login", isOn: Binding(get: { openAtLogin }, set: setOpenAtLogin))

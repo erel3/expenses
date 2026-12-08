@@ -7,7 +7,7 @@ import IOKit
 
 /// Where the payments are: the app's own iCloud container, `Documents/`. `<device>-<year>-<id>.json`
 /// hold what that install captured (Log Payment) or typed (Add Expense), `edits-<device>-<id>.json`
-/// its corrections, `kaspi-<from>_<to>.json` the statements it imported; the files `--migrate`
+/// its corrections, `kaspi-…` / `freedom-<from>_<to>-<id>.json` the statements it imported; the files `--migrate`
 /// copied from the old Shortcuts folder keep their old names. Every file has one writer, which
 /// only appends; `<id>` keeps two iPhones, or a reinstall, from ever writing the same file.
 public enum ICloud {
