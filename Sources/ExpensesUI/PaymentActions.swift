@@ -21,8 +21,9 @@ struct PaymentActions: View {
       let key = Feed.shopKey(push)
       let subscription = key.flatMap { key in feed.subscriptions.first { $0.key == key } }
       if categories {
-        categoryMenu("Category for This Payment", every: false)
+        // Every payment of the shop first, as the grid defaults to it (owner 2026-12-08).
         if key != nil { categoryMenu("Category for Every \(PaymentActions.name(push))", every: true) }
+        categoryMenu("Category for Only This Payment", every: false)
         Divider()
       }
       if push.amount != nil {
@@ -140,7 +141,8 @@ struct CategoryGrid: View {
   let feed: Feed
   let push: Push
   @Environment(\.dismiss) private var dismiss
-  @State private var every = false
+  /// Every payment of the shop by default, this payment only when asked (owner 2026-12-08).
+  @State private var every = true
   @State private var newName = ""
 
   var body: some View {
@@ -150,8 +152,8 @@ struct CategoryGrid: View {
         VStack(alignment: .leading, spacing: 18) {
           if Feed.shopKey(push) != nil {
             Picker("For", selection: $every) {
-              Text("This Payment").tag(false)
               Text("Every Payment of This Shop").tag(true)
+              Text("Only This Payment").tag(false)
             }
             .pickerStyle(.segmented)
             .labelsHidden()

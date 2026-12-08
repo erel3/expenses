@@ -63,6 +63,8 @@ struct PaymentView: View {
   let original: Push
   let now: Date
   let calendar: Calendar
+  /// Opened from its shop's page: no link back to it.
+  var fromShop = false
   @Environment(\.dismiss) private var dismiss
   @State private var picking = false
   @State private var fixing: Push?
@@ -134,7 +136,10 @@ struct PaymentView: View {
   private func header(_ push: Push) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .center, spacing: 12) {
+        // The icon is the first thing tapped to change the category: it opens the grid too.
         CategoryIcon(category: push.shownCategory, size: 44)
+          .onTapGesture { if canPick(push) { picking = true } }
+          .accessibilityAddTraits(canPick(push) ? .isButton : [])
         VStack(alignment: .leading, spacing: 2) {
           Text(name).font(.headline).fixedSize(horizontal: false, vertical: true)
           if let date = push.date {
@@ -165,7 +170,7 @@ struct PaymentView: View {
   private func category(_ push: Push, key: String?) -> some View {
     let current = push.shownCategory
     let shown = Label(current.capitalized, systemImage: CategoryStyle(current, look: feed.looks[current]).symbol)
-    if canChange, push.amount != nil {
+    if canPick(push) {
       Button { picking = true } label: {
         LabeledContent("Category") {
           HStack(spacing: 6) {
@@ -182,6 +187,8 @@ struct PaymentView: View {
     }
   }
 
+  private func canPick(_ push: Push) -> Bool { canChange && push.amount != nil }
+
   /// What this payment says about its shop: how often, how much, the one before it.
   private func shopSection(_ push: Push, key: String, shop: [Push]) -> some View {
     let total = Ledger.total(shop)
@@ -191,10 +198,11 @@ struct PaymentView: View {
     let month = Month(date, calendar: calendar)
     let inMonth = shop.filter { $0.date.map { Month($0, calendar: calendar) == month } ?? false }
     return Section {
-      NavigationLink {
-        ShopView(feed: feed, key: key, now: now, calendar: calendar)
-      } label: {
-        LabeledContent(shop.count == 1 ? "1 payment" : "\(shop.count) payments", value: Money.text(total))
+      let count = LabeledContent(shop.count == 1 ? "1 payment" : "\(shop.count) payments", value: Money.text(total))
+      if fromShop {
+        count
+      } else {
+        NavigationLink { ShopView(feed: feed, key: key, now: now, calendar: calendar) } label: { count }
       }
       if shop.count > 1 {
         LabeledContent("Usually", value: Money.text(total / Double(shop.count)))
@@ -264,7 +272,7 @@ struct ShopView: View {
       Section("Payments") {
         ForEach(payments, id: \.rowKey) { push in
           NavigationLink {
-            PaymentView(feed: feed, original: push, now: now, calendar: calendar)
+            PaymentView(feed: feed, original: push, now: now, calendar: calendar, fromShop: true)
           } label: {
             HStack {
               Text(push.date.map { $0.formatted(day) } ?? push.time).monospacedDigit()

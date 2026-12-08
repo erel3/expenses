@@ -46,8 +46,11 @@ public enum StatementImport {
           let from = header["from"] as? String, let to = header["to"] as? String else {
       throw LibraryError("\(pdf.lastPathComponent): no statement period")
     }
-    // "kaspi-gold" -> "kaspi"; a Kazakh or English copy is a file of its own.
-    let bank = (header["statement"] as? String ?? "kaspi-gold").split(separator: "-").first.map(String.init) ?? "kaspi"
+    // "kaspi-gold" -> "kaspi", "freedom-deposit" -> "freedom", "freedom-super" stays (a Super Card
+    // statement of the same days as a Deposit Card's is a file of its own); a Kazakh or English
+    // copy is a file of its own.
+    let statement = header["statement"] as? String ?? "kaspi-gold"
+    let bank = ["kaspi-gold": "kaspi", "freedom-deposit": "freedom"][statement] ?? statement
     let language = (header["language"] as? String).map { "-\($0)" } ?? ""
     let file = folder.appending(path: "\(bank)-\(from)_\(to)\(language)-\(id).json")
     var coordination: NSError?

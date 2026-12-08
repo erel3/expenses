@@ -96,6 +96,17 @@ final class StatementImportTests: XCTestCase {
     let payments = Parser().reparse(lines.joined(separator: "\n"))
     XCTAssertEqual(payments.map(\.value), [50, 1250])
     XCTAssertTrue(payments.allSatisfy { !$0.isNotSpending })
+
+    // Its own account: the Super Card's notification folds into its row; a Deposit Card's of the
+    // same tenge and day does not (no Deposit Card statement: it stays as it came).
+    XCTAssertTrue(lines[0].contains(#""statement":"freedom-super""#))
+    XCTAssertTrue(rows.allSatisfy { $0["account"] as? String == "freedom-super" })
+    let push = { (card: String) in
+      #"{"time":"2026-12-07T10:00:00+05:00","app":"Freedom","title":"Списана сумма за заказ Shop","subtitle":"","body":"-1 250 ₸\nДоступно 1 ₸\nСписано с \#(card) **0000"}"#
+    }
+    let both = Parser().reparse((lines + [push("Super Card"), push("Deposit Card")]).joined(separator: "\n"))
+    XCTAssertEqual(both.compactMap(\.value).sorted(), [50, 1250, 1250])
+    XCTAssertEqual(both.filter { $0.app == "Freedom" }.count, 1, "the Deposit Card's stays")
   }
 
   /// `EXPENSES_STATEMENTS=/dir just test`: every statement PDF in the folder (the owner's real ones,

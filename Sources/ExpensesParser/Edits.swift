@@ -1,7 +1,9 @@
 import Foundation
 
 /// Corrections the apps write (edits files, every device's together), applied in time order; the
-/// last one wins per target. A payment's own category beats its merchant's. A merchant correction
+/// last one wins per target. Between a payment's own category and its merchant's, the later
+/// correction wins (owner 2026-12-08: a tap on a category always changes it; "every payment of the
+/// shop" covers payments given their own before, one given its own after keeps it). A merchant correction
 /// covers every merchant that starts with it, up to a word's end ("GLOVO" covers "GLOVO GLOVO
 /// ALSQ11URK", an order code each time; "SMALL" not "SMALLWORLD"); the longest that fits wins, so
 /// "WOLT.COM" beats "WOLT".
@@ -14,6 +16,9 @@ final class Edits {
 
   var category: [String: String] = [:]
   var merchant = OrderedMap<String, String>()
+  /// When each payment's own category and each merchant's were last set (ms).
+  private var categoryAt: [String: Double] = [:]
+  private var merchantAt: [String: Double] = [:]
   var amount: [String: Double] = [:]
   var hidden: [String: Bool] = [:]
   var seen: [String: Bool] = [:]
@@ -58,12 +63,16 @@ final class Edits {
     let id = e["id"]
     let value = e["value"]
     if edit == "category", id.truthy {
-      if let id = id?.string { category[id] = value.orEmpty }
+      if let id = id?.string {
+        category[id] = value.orEmpty
+        categoryAt[id] = JSTime.at(e["time"])
+      }
     } else if edit == "category", e["merchant"].truthy, value == .null {
       // A merchant rule with "value": null is taken away (the Categories screen).
       merchant.delete(e["merchant"].orEmpty.uppercased())
     } else if edit == "category", e["merchant"].truthy {
       merchant.set(e["merchant"].orEmpty.uppercased(), value.orEmpty)
+      merchantAt[e["merchant"].orEmpty.uppercased()] = JSTime.at(e["time"])
     } else if edit == "category-style", e["name"].truthy {
       // The category list itself, in the same time order, so a rename or delete changes only the
       // corrections made before it (a category made again later under the old name is a new one).
@@ -158,8 +167,9 @@ final class Edits {
     var changed: [String] = []
     if entry.amount != nil, (entry.kind ?? "").isEmpty, entry.transfer != true { entry.recurring = recurring(entry.merchant) }
     if entry.amount != nil {
-      let own = latest(category)
-      let picked = own ?? merchantCategory(entry)
+      let own = ids.lazy.compactMap { id in self.category[id].map { (value: $0, at: self.categoryAt[id] ?? 0) } }.first
+      let rule = merchantCategory(entry)
+      let picked = own.map { own in rule.map { $0.at > own.at ? $0.value : own.value } ?? own.value } ?? rule?.value
       if let picked, picked != entry.category {
         entry.category = picked == "other" ? "" : picked
         changed.append("category")
@@ -176,7 +186,7 @@ final class Edits {
 
   /// The category the longest merchant correction that fits gives: matched on the name as printed
   /// or as it recurs ("MBE KZ" for 'TOO "MBE KZ"'), up to a word's end.
-  private func merchantCategory(_ entry: Entry) -> String? {
+  private func merchantCategory(_ entry: Entry) -> (value: String, at: Double)? {
     guard !merchantLengths.isEmpty else { return nil }
     let names = [(entry.merchant ?? "").uppercased(), entry.recurring ?? recurring(entry.merchant)].filter { !$0.isEmpty }
     var best: (length: Int, order: Int, key: String)?
@@ -191,7 +201,7 @@ final class Edits {
         break
       }
     }
-    return best.flatMap { merchant[$0.key] }
+    return best.flatMap { best in merchant[best.key].map { (value: $0, at: merchantAt[best.key] ?? 0) } }
   }
 
   /// A letter or a digit (one UTF-16 unit; half a surrogate pair is neither).

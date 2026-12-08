@@ -59,13 +59,17 @@ extension Statements {
 
   /// The lines of a statement's rows, a day at a time: it lists a day newest first, `seq` counts
   /// from its oldest.
-  private static func rowLines(_ days: OrderedMap<String, [String]>, app: String, issued: String, name: String) -> [JSON] {
+  /// `account`: only for an account its app does not already name (a Freedom Super Card).
+  private static func rowLines(_ days: OrderedMap<String, [String]>, app: String, issued: String, name: String,
+                               account: String? = nil) -> [JSON] {
     days.entries.filter { $0.key != issued }.flatMap { date, bodies in
       bodies.reversed().enumerated().map { index, body in
-        JSON.object([
+        var row: [String: JSON] = [
           "app": .string(app), "time": .string("\(date)T12:00:00+05:00"), "date": .string(date), "seq": .number(Double(index + 1)),
           "body": .string(body), "statement": .string(name)
-        ])
+        ]
+        if let account { row["account"] = .string(account) }
+        return JSON.object(row)
       }
     }
   }
@@ -192,7 +196,9 @@ extension Statements {
   private static let freedomSummaryLine = JSRegex(#"^(.+?) ([-+]?[\d,]+\.\d\d)₸$"#, "gm", fixed: ())
   private static let freedomHead = JSRegex(#"^(\d\d)\.(\d\d)\.(\d{4}) ([-+])([\d,]+\.\d\d) (\S+) ([A-Z]{3}) (.+)$"#, fixed: ())
 
-  /// A Freedom Deposit Card statement (layoutRows) -> a header {"statement": "freedom-deposit",
+  /// A Freedom Deposit Card or Super Card statement (layoutRows) -> a header {"statement":
+  /// "freedom-deposit" (or "freedom-super": its own account, its rows say so and its name ends in
+  /// "-super", so a Deposit Card statement of the same days stays apart),
   /// "from", "to", "issued", "foreign"?} and one line per row {"app": "Freedom statement", …}.
   /// Checked against the bank's summary per operation, to the tiyn: the bank counts a transfer in as
   /// well as out (both as minus), and an operation's payments in another currency in tenge, which
@@ -253,12 +259,16 @@ extension Statements {
       if rest == 0 || JS.sign(rest) != JS.sign(abroad) { throw StatementError("\(op): the payments in other currencies do not add up") }
       spentAbroad[op] = .number(-rest / 100)
     }
-    var header: [String: JSON] = ["statement": .string("freedom-deposit"), "from": .string(from), "to": .string(to), "issued": .string(issued)]
+    let account = JS.includes(full, "Super Card") ? "freedom-super" : "freedom-deposit"
+    var header: [String: JSON] = ["statement": .string(account), "from": .string(from), "to": .string(to), "issued": .string(issued)]
     if let code = language.code { header["language"] = .string(code) }
     if !spentAbroad.isEmpty { header["foreign"] = .object(spentAbroad) }
     var days = OrderedMap<String, [String]>()
     for line in lines { days.set(line.date, (days[line.date] ?? []) + [line.body]) }
-    return [.object(header)] + rowLines(days, app: "Freedom statement", issued: issued, name: Header.name(from: from, to: to, language: language.code))
+    let isSuper = account == "freedom-super"
+    return [.object(header)] + rowLines(days, app: "Freedom statement", issued: issued,
+                                        name: Header.name(from: from, to: to, language: language.code, account: account),
+                                        account: isSuper ? account : nil)
   }
 
   private static let spacesAll = JSRegex(#"\s+"#, "g", fixed: ())
@@ -331,11 +341,11 @@ struct Header {
     issued = line["issued"].truthy ? line["issued"]?.string : nil
     language = line["language"].truthy ? line["language"].orEmpty : nil
     foreign = line["foreign"]?.object
-    name = "\(line["from"].template)_\(line["to"].template)" + (language.map { "-\($0)" } ?? "")
+    name = "\(line["from"].template)_\(line["to"].template)" + (language.map { "-\($0)" } ?? "") + (account == "freedom-super" ? "-super" : "")
   }
 
-  static func name(from: String, to: String, language: String?) -> String {
-    "\(from)_\(to)" + (language.map { "-\($0)" } ?? "")
+  static func name(from: String, to: String, language: String?, account: String? = nil) -> String {
+    "\(from)_\(to)" + (language.map { "-\($0)" } ?? "") + (account == "freedom-super" ? "-super" : "")
   }
 
   /// Whether it lists `day` whole: from <= day < to, and `to` itself only when the statement was

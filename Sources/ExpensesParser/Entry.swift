@@ -147,7 +147,10 @@ public struct Entry: Hashable, Sendable {
       }
       guard var hit else { return entry }
       // The account its money moved on: the rule's, or a statement row's.
-      let account = rule != nil ? rule?.account : entry.isStatementRow ? (entry.account ?? statementApps[entry.app]) : nil
+      var account = rule != nil ? rule?.account : entry.isStatementRow ? (entry.account ?? statementApps[entry.app]) : nil
+      // Freedom names the card ("Списано с Super Card **0000"): a Super Card is an account of its
+      // own, so its notifications fold into its own statement, never a Deposit Card's.
+      if account == "freedom-deposit", !entry.isStatementRow, JS.includes(entry.body, "Super Card") { account = "freedom-super" }
       if let account, !account.isEmpty, hit.amount != nil { hit.account = account }
       entry.apply(hit)
       // Money in, a move between own accounts: understood, listed greyed, never counted.

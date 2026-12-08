@@ -30,6 +30,25 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(Int(shops[2].total), -400)
   }
 
+  /// Between a payment's own category and its shop's, the later correction wins: "every payment"
+  /// after a payment's own covers it (a tap always changes the category), its own after it holds.
+  func testTheLaterCategoryCorrectionWins() throws {
+    let parser = Parser()
+    let kaspi = { (day: Int) in
+      #"{"time":"2026-11-1\#(day)T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 000 ₸\nWOLT\nДоступно: 1 ₸"}"#
+    }
+    let text = [kaspi(1), kaspi(2)].joined(separator: "\n")
+    let ids = parser.reparse(text).compactMap(\.id)
+    let edit = { (time: String, target: String, value: String) in
+      #"{"time":"2026-11-2\#(time)T00:00:00+05:00","edit":"category",\#(target),"value":"\#(value)"}"#
+    }
+    let own = edit("1", #""id":"\#(ids[0])""#, "gifts")
+    let shop = edit("2", #""merchant":"WOLT""#, "food")
+    let ownAgain = edit("3", #""id":"\#(ids[0])""#, "gifts")
+    XCTAssertEqual(parser.reparse(text, edits: [own, shop].joined(separator: "\n")).map(\.shownCategory), ["food", "food"])
+    XCTAssertEqual(parser.reparse(text, edits: [own, shop, ownAgain].joined(separator: "\n")).map(\.shownCategory), ["gifts", "food"])
+  }
+
   func testSearchFindsShopsAndPaymentsInEveryMonth() throws {
     let parser = Parser()
     let kaspi = { (time: String, body: String) in
