@@ -18,7 +18,7 @@ struct ModelSuggestion: Equatable {
   var amount: Int?
   var merchant: Teacher.MerchantPick?
 
-  /// The model's free text mapped onto what the sheet offers: one of the amounts parse.js found
+  /// The model's free text mapped onto what the sheet offers: one of the amounts the parser found
   /// (by value, else by text), the body line or title the merchant is on. Money with no amount the
   /// text holds (the model made one up) is no suggestion.
   static func picks(money: Bool, amountText: String, merchantText: String, push: Push, amounts: [Teacher.Amount]) -> ModelSuggestion? {

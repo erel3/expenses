@@ -31,7 +31,7 @@ struct Condition: Identifiable, Equatable {
   }
 
   /// The list as a rule's `when`; nil when no condition has words. Two conditions with the same
-  /// field and match become one with either word (parse.js has one list per test).
+  /// field and match become one with either word (the parser has one list per test).
   static func when(_ list: [Condition]) -> Rule.When? {
     func test(_ field: Field) -> Rule.Test? {
       let mine = list.filter { $0.field == field && !$0.words.isEmpty }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Made-up bank notifications for "Try Sample Data": about two months of the app's life (the
 /// shops, a weekly grocery order, subscriptions, a refund, a payback, a salary, one notification no
-/// rule reads), in the banks' own formats, so the real parse.js reads them. Only ever held in
+/// rule reads), in the banks' own formats, so the real parser reads them. Only ever held in
 /// memory (`Feed.startSample`): App Review and a curious new user see a full app, nothing is saved.
 public enum Sample {
   public static func loaded(now: Date = .now, calendar: Calendar = .current) -> Loaded {

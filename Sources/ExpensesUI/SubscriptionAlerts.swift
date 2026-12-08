@@ -133,7 +133,7 @@ public enum SubscriptionAlerts {
     return String(format: "%04d-%02d-%02d", out.year!, out.month!, out.day!)
   }
 
-  /// Today as parse.js writes days ("2026-12-07"), in the device's zone.
+  /// Today as the parser writes days ("2026-12-07"), in the device's zone.
   public static func today(_ now: Date = .now, calendar: Calendar = .current) -> String {
     let parts = calendar.dateComponents([.year, .month, .day], from: now)
     return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)

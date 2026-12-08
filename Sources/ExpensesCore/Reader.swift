@@ -4,7 +4,7 @@ import Foundation
 /// launch until the first read is done (`Reading.cached`).
 public struct Reading: Codable, Sendable {
   public var pushes: [Push]
-  /// Every notification as captured, newest first (parse.js `captured`).
+  /// Every notification as captured, newest first (the parser's `captured`).
   public var captured: [Push]
   public var subscriptions: [Subscription]
   public var rules: [Rule]
@@ -45,20 +45,13 @@ public struct Reading: Codable, Sendable {
   }
 }
 
-/// Reads the container's files and runs parse.js over them on its own (never the main thread):
-/// on an iPhone JavaScriptCore has no JIT, and a read of every file takes seconds. Reads one at a
-/// time, in the order asked.
+/// Reads the container's files and parses them on its own (never the main thread): a read of
+/// every file takes a while on an iPhone. Reads one at a time, in the order asked.
 public actor Reader {
-  private let parser: Parser
+  private let parser = Parser()
   private var last: Loaded?
 
-  public init() throws {
-    parser = try Parser()
-  }
-
-  public init(parser: Parser) {
-    self.parser = parser
-  }
+  public init() {}
 
   public struct Outcome: Sendable {
     public let files: ICloud.Files
@@ -72,7 +65,7 @@ public actor Reader {
     let files = ICloud.files(in: folder)
     let loaded = try Library.load(files)
     guard force || loaded != last else { return Outcome(files: files, loaded: loaded, reading: nil) }
-    let reading = try await read(loaded)
+    let reading = await read(loaded)
     last = loaded
     purge(files, loaded)
     return Outcome(files: files, loaded: loaded, reading: reading)
@@ -99,31 +92,31 @@ public actor Reader {
       // A plain look first: the coordinated write only when there is something to drop (a write
       // wakes the folder's presenter, and every read would come back here).
       guard let text = try? String(contentsOf: file, encoding: .utf8),
-            (try? parser.purge(text, edits: loaded.edits, keep: Self.undoTime)) != nil else { continue }
+            Parser.purge(text, edits: loaded.edits, keep: Self.undoTime) != nil else { continue }
       try? ICloud.rewrite(file) { text in
-        try parser.purge(text, edits: loaded.edits, keep: Self.undoTime)
+        Parser.purge(text, edits: loaded.edits, keep: Self.undoTime)
       }
     }
   }
 
   /// One read of these texts (the files' or `Sample`'s), never touching a file.
-  public func read(_ loaded: Loaded) async throws -> Reading {
+  public func read(_ loaded: Loaded) async -> Reading {
     // Statement payments in another currency share the tenge the bank gave by their rates: the
     // cached ones first; a month not cached yet is fetched and read again (once per month).
     let cached = RateSource.cached(base: Currency.tenge)
-    var pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules, rates: cached)
+    var pushes = parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules, rates: cached)
     let wanted = Converter.foreignStatementMonths(pushes).filter { $0 >= RateSource.first && cached[$0] == nil }
     if !wanted.isEmpty {
       let rates = await RateSource.rates(base: Currency.tenge, months: wanted)
       if rates.count > cached.count {
-        pushes = try parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules, rates: rates)
+        pushes = parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules, rates: rates)
       }
     }
-    // parse.js state of this reparse, taken before the network wait below.
-    var subscriptions = (try? parser.subscriptions()) ?? []
+    // This reparse's findings, taken before the network wait below.
+    var subscriptions = parser.subscriptions()
     let report = parser.report
     var deleted = parser.deleted
-    let base = parser.baseCurrency(edits: loaded.edits)
+    let base = Reparse.baseCurrency(edits: loaded.edits)
     var unconverted = 0
     if base != Currency.tenge {
       let rates = await RateSource.rates(base: base, months: Converter.months(pushes))
@@ -134,11 +127,11 @@ public actor Reader {
     }
     var reading = Reading(
       pushes: pushes,
-      captured: (try? parser.captured(loaded.data, rules: loaded.rules, edits: loaded.edits)) ?? [],
+      captured: Parser.captured(loaded.data, rules: loaded.rules, edits: loaded.edits),
       subscriptions: subscriptions,
-      rules: (try? parser.rules(loaded.rules)) ?? [],
-      banks: (try? parser.banks(loaded.rules)) ?? [],
-      categories: parser.categories(edits: loaded.edits),
+      rules: Rules.list(loaded.rules),
+      banks: Rules.banks(loaded.rules),
+      categories: Reparse.categories(edits: loaded.edits),
       uses: Ledger.uses(pushes),
       report: report,
       deleted: deleted

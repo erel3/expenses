@@ -14,11 +14,11 @@ struct SampleSession {
 }
 
 extension Feed {
-  /// The app with about two months of made-up payments (`Sample`), read by the real parse.js on a
-  /// parser of its own. Corrections, typed payments and rules work, on the sample texts in memory:
+  /// The app with about two months of made-up payments (`Sample`), read by the real parser on a
+  /// reader of its own. Corrections, typed payments and rules work, on the sample texts in memory:
   /// nothing reaches iCloud, the widget or the notifications. For App Review and a new user.
-  public func startSample(reader: Reader? = try? Reader(), now: Date = .now) async {
-    guard !isSample, let reader else { return }
+  public func startSample(reader: Reader = Reader(), now: Date = .now) async {
+    guard !isSample else { return }
     let before = Reading(feed: self)
     sample = SampleSession(loaded: Sample.loaded(now: now), reader: reader, before: before, teacher: teacher,
                            applyAll: applyAll, add: add, changeRule: changeRule)
@@ -50,8 +50,9 @@ extension Feed {
   }
 
   private func readSample() async {
-    guard let loaded = sample?.loaded, let reader = sample?.reader,
-          let reading = try? await reader.read(loaded), isSample else { return }
+    guard let loaded = sample?.loaded, let reader = sample?.reader else { return }
+    let reading = await reader.read(loaded)
+    guard isSample else { return }
     display(reading)
     teacher = Teacher(loaded: loaded)
     updated = .now

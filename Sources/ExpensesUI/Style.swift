@@ -23,7 +23,7 @@ public enum Money {
   }
 
   /// Whole units (kopecks only add noise to a total), cents under 100 of a currency that has them
-  /// worth counting: $4.50 is not $5. `code` nil: the base; "KZT" for amounts parse.js gave in tenge.
+  /// worth counting: $4.50 is not $5. `code` nil: the base; "KZT" for amounts the parser gave in tenge.
   public static func text(_ value: Double, code: String? = nil) -> String {
     let code = code ?? Self.code
     let sign = value < 0 ? "−" : ""

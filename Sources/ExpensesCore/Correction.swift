@@ -1,9 +1,9 @@
 import Foundation
 
-/// A change made in an app, appended to that install's edits-<device>-<id>.json and applied by parse.js
+/// A change made in an app, appended to that install's edits-<device>-<id>.json and applied by the parser
 /// on every read. Nothing captured is ever rewritten or deleted: hiding is the undoable "delete".
 public enum Correction: Equatable, Sendable {
-  /// This payment only, or every payment of its merchant (parse.js: a payment's own wins).
+  /// This payment only, or every payment of its merchant (the parser: a payment's own wins).
   case category(id: String, value: String)
   case merchantCategory(merchant: String, value: String)
   /// The payment's tenge, e.g. a foreign payment's final settlement.
@@ -34,7 +34,7 @@ public enum Correction: Equatable, Sendable {
   /// The currency totals are shown in ("USD"), on every device.
   case baseCurrency(String)
 
-  /// One JSON line, in the shape parse.js `readEdits` takes.
+  /// One JSON line, in the shape `Edits` reads.
   public func line(at date: Date = .now) -> String {
     let formatter = ISO8601DateFormatter()
     formatter.timeZone = .current

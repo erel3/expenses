@@ -15,7 +15,7 @@ struct WhatIsThisView: View {
   @State private var onlyThis = false
   /// The tests of a not-money rule, editable: ads rarely share a whole title.
   @State private var conditions: [Condition]
-  /// The rule as picked: made again when a pick changes, not on every redraw (a parse.js call).
+  /// The rule as picked: made again when a pick changes, not on every redraw (a parser call).
   @State private var rule: Rule?
   @State private var preview: RulePreview?
   @State private var form: Rule?

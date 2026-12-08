@@ -14,18 +14,22 @@ public extension Reparse {
   /// `stopped` when that is over a week past; stopped over a year ago: left out. Coming next first.
   static func subscriptions(_ entries: [Entry], edits editsText: String, now: Date = Date()) -> [Subscription] {
     let edits = Edits(editsText)
-    var groups = OrderedMap<String, [Entry]>()
+    // Each merchant's charges, merchants in the order they first came.
+    var keys: [String] = []
+    var groups: [String: [Entry]] = [:]
     for entry in entries {
       guard let key = entry.recurring, !key.isEmpty, entry.hidden != true, entry.settlement != true, entry.category != "cash",
             let kzt = entry.kzt, kzt > 0 else { continue }
-      groups.set(key, (groups[key] ?? []) + [entry])
+      if groups[key] == nil { keys.append(key) }
+      groups[key, default: []].append(entry)
     }
     let price = { (entry: Entry) in (entry.currency ?? "₸") != "₸" && !(entry.currency ?? "").isEmpty ? entry.amount ?? .nan : entry.kzt ?? .nan }
     let close = { (lhs: Double, rhs: Double, share: Double) in abs(lhs - rhs) <= share * max(abs(lhs), abs(rhs)) }
     let median = { (values: [Double]) in values.sorted()[values.count / 2] }
     let today = JS.slice(JSTime.localIso(now), 0, 10)
     var out: [Subscription] = []
-    for (key, charges) in groups.entries {
+    for key in keys {
+      let charges = groups[key]!
       let said = edits.subscription[key]
       if said == false { continue }
       let usual = median(charges.map { $0.kzt! })

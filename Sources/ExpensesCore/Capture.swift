@@ -1,6 +1,6 @@
 import Foundation
 
-/// The lines the app writes into its data file, in the shapes parse.js reads: a bank notification
+/// The lines the app writes into its data file, in the shapes the parser reads: a bank notification
 /// as Log Payment received it, a payment typed in by hand.
 public enum Capture {
   /// What the notification automation hands Log Payment: its Dictionary `{app, title, subtitle,
@@ -17,7 +17,7 @@ public enum Capture {
     return json(fields)
   }
 
-  /// "2026-12-07T12:53:26+05:00": local time with its offset, as parse.js `localIso` writes it.
+  /// "2026-12-07T12:53:26+05:00": local time with its offset, as `JSTime.localIso` writes it.
   static func time(_ date: Date) -> String {
     let formatter = ISO8601DateFormatter()
     formatter.timeZone = .current
@@ -31,7 +31,7 @@ public enum Capture {
   }
 }
 
-/// A payment typed in (the form, Siri): one line parse.js `Manual` reads, title = what, subtitle =
+/// A payment typed in (the form, Siri): one line the parser reads as typed, title = what, subtitle =
 /// the category picked ("other" or empty: none), body = the amount in tenge.
 public struct ManualEntry: Equatable, Sendable {
   public var what: String

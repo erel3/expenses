@@ -6,12 +6,12 @@ final class LedgerTests: XCTestCase {
   private let calendar = Fixtures.almaty
 
   private func payments() throws -> [Push] {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
-    return Ledger.payments(try parser.reparse(Fixtures.text, edits: Fixtures.edits))
+    let parser = Parser()
+    return Ledger.payments(parser.reparse(Fixtures.text, edits: Fixtures.edits))
   }
 
   func testShopsWithoutACategoryMostSpentFirst() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let parser = Parser()
     let kaspi = { (day: Int, body: String) in
       #"{"time":"2026-11-1\#(day)T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"\#(body)\nДоступно: 1 ₸"}"#
     }
@@ -21,14 +21,14 @@ final class LedgerTests: XCTestCase {
       kaspi(5, "Отмена покупки: 400 ₸\\nREFUND ONLY"),
     ]
     let edits = #"{"time":"2026-11-01T00:00:00+05:00","edit":"category","merchant":"TAXI ONE","value":"transport"}"#
-    let pushes = try parser.reparse(lines.joined(separator: "\n"), edits: edits)
+    let pushes = parser.reparse(lines.joined(separator: "\n"), edits: edits)
     let shops = Ledger.uncategorized(pushes)
     XCTAssertEqual(shops.map(\.key), ["BIG SHOP", "COFFEE BOOM"], "categorized and refund-only shops left out")
     XCTAssertEqual(shops.last.map { [$0.count, Int($0.total)] }, [2, 3200])
   }
 
   func testSearchFindsShopsAndPaymentsInEveryMonth() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let parser = Parser()
     let kaspi = { (time: String, body: String) in
       #"{"time":"\#(time)T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"\#(body)\nДоступно: 1 ₸"}"#
     }
@@ -37,7 +37,7 @@ final class LedgerTests: XCTestCase {
       kaspi("2026-11-13", "Покупка: 9 000 ₸\\nBIG SHOP"), kaspi("2026-11-14", "Покупка: 800 ₸\\nTAXI ONE"),
     ]
     let edits = #"{"time":"2026-11-01T00:00:00+05:00","edit":"category","merchant":"TAXI ONE","value":"transport"}"#
-    let pushes = try parser.reparse(lines.joined(separator: "\n"), edits: edits)
+    let pushes = parser.reparse(lines.joined(separator: "\n"), edits: edits)
     let coffee = Ledger.search(pushes, " Coffee ")
     XCTAssertEqual(coffee.shops.map { [$0.key, String($0.count)] }, [["COFFEE BOOM", "2"]], "both months")
     XCTAssertEqual(coffee.payments.map(\.value), [1700, 1500], "newest first")
@@ -78,13 +78,13 @@ final class LedgerTests: XCTestCase {
   }
 
   func testSubscriptionsComeFromParseJSAfterAReparse() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
-    XCTAssertEqual(try parser.subscriptions(), [], "nothing before a reparse")
+    let parser = Parser()
+    XCTAssertEqual(parser.subscriptions(), [], "nothing before a reparse")
     let lines = [5, 6, 7, 8].map { month in
       #"{"time":"2026-0\#(month)-10T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 999 ₸\nMUSIC PLUS\nДоступно: 1 ₸"}"#
     }
-    _ = try parser.reparse(lines.joined(separator: "\n"))
-    let subs = try parser.subscriptions(now: try Date("2026-08-20T12:00:00+05:00", strategy: .iso8601))
+    _ = parser.reparse(lines.joined(separator: "\n"))
+    let subs = parser.subscriptions(now: try Date("2026-08-20T12:00:00+05:00", strategy: .iso8601))
     XCTAssertEqual(subs.map(\.key), ["MUSIC PLUS"])
     XCTAssertEqual(subs.first?.next, "2026-09-10")
     XCTAssertEqual(subs.first?.monthly, 1999)
@@ -157,7 +157,7 @@ final class LedgerTests: XCTestCase {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     try Fixtures.text.write(to: folder.appending(path: "Mac-2026-7f3a9c.json"), atomically: true, encoding: .utf8)
-    let reader = Reader(parser: try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8)))
+    let reader = Reader()
     let first = try await reader.read(folder)
     let reading = try XCTUnwrap(first.reading)
     XCTAssertFalse(reading.pushes.isEmpty)
@@ -183,34 +183,34 @@ final class LedgerTests: XCTestCase {
   }
 
   func testTheMergeReportComesBackWithTheRead() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let parser = Parser()
     // A statement of 01–10.12 (issued the 11th) with one row; a push it lists, one it does not.
     let header = #"{"statement":"kaspi-gold","from":"2026-12-01","to":"2026-12-10","issued":"2026-12-11"}"#
     let row = #"{"app":"Kaspi statement","time":"2026-12-05T12:00:00+05:00","date":"2026-12-05","seq":1,"#
       + #""body":"05.12.26 - 2 500,00 ₸ Покупка SMALL","statement":"2026-12-01_2026-12-10"}"#
     let listed = #"{"time":"2026-12-05T10:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 2 500 ₸\nSMALL\nДоступно: 1 ₸"}"#
     let missing = #"{"time":"2026-12-06T10:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 999 ₸\nGONE\nДоступно: 1 ₸"}"#
-    _ = try parser.reparse([header, row, listed, missing].joined(separator: "\n"))
+    _ = parser.reparse([header, row, listed, missing].joined(separator: "\n"))
     XCTAssertEqual(parser.report.map(\.kind), [.folded, .dropped])
     XCTAssertEqual(parser.report.last?.merchant, "GONE")
     XCTAssertEqual(MergeNote.summary(parser.report), "1 notification matched, 0 typed entries matched, 1 dropped, 0 kept at the edges")
-    _ = try parser.reparse(listed)
+    _ = parser.reparse(listed)
     XCTAssertEqual(parser.report, [], "no statement: nothing to report")
   }
 
   func testDeleteRestoreAndPurge() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let parser = Parser()
     let shop = #"{"time":"2026-12-01T10:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 000 ₸\nSHOP\nДоступно: 1 ₸"}"#
-    let id = try XCTUnwrap(try parser.reparse(shop).first?.id)
+    let id = try XCTUnwrap(parser.reparse(shop).first?.id)
     let at = Fixtures.date("2026-12-05T10:00:00+05:00")
     let deleted = Correction.delete(id: id).line(at: at)
-    XCTAssertEqual(try parser.reparse(shop, edits: deleted).count, 0)
+    XCTAssertEqual(parser.reparse(shop, edits: deleted).count, 0)
     XCTAssertEqual(parser.deleted.map(\.id), [id])
-    XCTAssertEqual(try parser.captured(shop, edits: deleted).count, 0)
+    XCTAssertEqual(Parser.captured(shop, edits: deleted).count, 0)
     let restored = deleted + "\n" + Correction.undelete(id: id).line(at: at.addingTimeInterval(60))
-    XCTAssertEqual(try parser.reparse(shop, edits: restored).count, 1)
-    XCTAssertNil(try parser.purge(shop, edits: deleted, now: at.addingTimeInterval(3600), keep: Reader.undoTime), "inside the undo time")
-    XCTAssertEqual(try parser.purge(shop + "\n", edits: deleted, now: at.addingTimeInterval(8 * 86400), keep: Reader.undoTime), "")
+    XCTAssertEqual(parser.reparse(shop, edits: restored).count, 1)
+    XCTAssertNil(Parser.purge(shop, edits: deleted, now: at.addingTimeInterval(3600), keep: Reader.undoTime), "inside the undo time")
+    XCTAssertEqual(Parser.purge(shop + "\n", edits: deleted, now: at.addingTimeInterval(8 * 86400), keep: Reader.undoTime), "")
     XCTAssertTrue(Reader.purges("iPhone-2026-0a1b2c.json", id: "0a1b2c"))
     XCTAssertFalse(Reader.purges("iPhone-2026-ffffff.json", id: "0a1b2c"), "another install's file")
     XCTAssertTrue(Reader.purges("archive-2026.json", id: "0a1b2c"), "a migrated file: the Mac's")
@@ -237,10 +237,10 @@ final class LedgerTests: XCTestCase {
     XCTAssertThrowsError(try RuleFile.rules(in: Data("{\"rules\": 1}".utf8)))
     XCTAssertThrowsError(try RuleFile.rules(in: Data(#"{"expensesRules": 2, "rules": []}"#.utf8)), "a newer format")
     // Imported, it reads: saved as an own rule like any other.
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let parser = Parser()
     let rules = try RuleFile.rules(in: file).map { RuleChange.save($0).line(at: Fixtures.date("2026-12-07T12:00:00+05:00")) }.joined(separator: "\n")
     let note = #"{"time":"2026-12-07T13:00:00+05:00","app":"Jusan","title":"Jusan","subtitle":"","body":"Оплата 1 200 ₸\nCAFE"}"#
-    XCTAssertEqual(try parser.reparse(note, rules: rules).first?.amount, 1200)
+    XCTAssertEqual(parser.reparse(note, rules: rules).first?.amount, 1200)
   }
 
   func testEachInstallWritesItsOwnFiles() {
@@ -309,8 +309,8 @@ final class LedgerTests: XCTestCase {
   }
 
   func testOwnRulesSwitchesAndSeen() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
-    let builtIn = try parser.rules()
+    let parser = Parser()
+    let builtIn = Rules.list("")
     XCTAssertGreaterThan(builtIn.count, 10, "every built-in rule decodes, the regex and word lists too")
     XCTAssertTrue(builtIn.allSatisfy { $0.builtIn == true && $0.enabled == true })
     XCTAssertEqual(builtIn.first { $0.id == "kaspi-purchase" }?.reads?.merchant, "SOME SHOP")
@@ -322,50 +322,48 @@ final class LedgerTests: XCTestCase {
     XCTAssertFalse(saved.contains("builtIn"), "what ruleList adds is never written")
     let off = RuleChange.enable(id: "kaspi-purchase", on: false).line(at: Fixtures.date("2026-12-07T12:00:01+05:00"))
     let rules = saved + "\n" + off
-    XCTAssertEqual(try parser.rules(rules).first, { var rule = own; rule.builtIn = false; rule.enabled = true; return rule }())
+    XCTAssertEqual(Rules.list(rules).first, { var rule = own; rule.builtIn = false; rule.enabled = true; return rule }())
 
-    let pushes = try parser.reparse(ad + "\n" + buy, rules: rules)
+    let pushes = parser.reparse(ad + "\n" + buy, rules: rules)
     var uses = Ledger.uses(pushes)
     XCTAssertEqual(uses[pushes.first { $0.title == "Kaspi Гид" }?.id ?? ""], .ignored, "the own rule reads the ad")
     let purchase = try XCTUnwrap(pushes.first { $0.title == "Kaspi Gold" }?.id)
     XCTAssertEqual(uses[purchase], .unused, "kaspi-purchase is off")
 
     let seen = Correction.seen(id: purchase).line()
-    uses = Ledger.uses(try parser.reparse(ad + "\n" + buy, edits: seen, rules: rules))
+    uses = Ledger.uses(parser.reparse(ad + "\n" + buy, edits: seen, rules: rules))
     XCTAssertEqual(uses[purchase], .seen)
-    uses = Ledger.uses(try parser.reparse(ad + "\n" + buy, edits: seen))
+    uses = Ledger.uses(parser.reparse(ad + "\n" + buy, edits: seen))
     XCTAssertEqual(uses[purchase], .used, "seen never touches money: switched on again, it counts")
     let dontSave = RuleChange.save(Rule(id: "own-ads", app: "Kaspi", kind: "dont-save", when: own.when))
       .line(at: Fixtures.date("2026-12-07T12:00:02+05:00"))
-    XCTAssertFalse(parser.shouldSave(ad, rules: rules + "\n" + dontSave))
+    XCTAssertFalse(Parser.shouldSave(ad, rules: rules + "\n" + dontSave))
   }
 
   func testBanksSwitchTogetherAndCodesAreNeverSaved() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
-    XCTAssertEqual(try parser.banks().map(\.name), ["Kaspi.kz", "Freedom", "Halyk"])
-    XCTAssertTrue(try parser.banks().allSatisfy(\.on), "a bank with no line is on")
+    let parser = Parser()
+    XCTAssertEqual(Rules.banks("").map(\.name), ["Kaspi.kz", "Freedom", "Halyk"])
+    XCTAssertTrue(Rules.banks("").allSatisfy(\.on), "a bank with no line is on")
     let off = RuleChange.bank(app: "Kaspi", on: false).line(at: Fixtures.date("2026-12-07T12:00:00+05:00"))
     XCTAssertEqual(off.contains(#""app-off":"Kaspi""#), true)
-    XCTAssertEqual(try parser.banks(off).first?.on, false)
+    XCTAssertEqual(Rules.banks(off).first?.on, false)
     let buy = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 500 ₸\nSHOP\nДоступно: 1 ₸"}"#)
     let code = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Вы совершаете платеж в SHOP 1 500 ₸\nКод: 000000"}"#)
-    let pushes = try parser.reparse(buy, rules: off)
+    let pushes = parser.reparse(buy, rules: off)
     XCTAssertEqual(Ledger.uses(pushes)[pushes[0].id ?? ""], .unused, "Kaspi off: its purchase is not read")
-    XCTAssertFalse(parser.shouldSave(code, rules: off), "a security code is never saved, bank on or off")
-    XCTAssertEqual(try parser.rules(off).first { $0.id == "kaspi-purchase" }?.bankOff, true)
+    XCTAssertFalse(Parser.shouldSave(code, rules: off), "a security code is never saved, bank on or off")
+    XCTAssertEqual(Rules.list(off).first { $0.id == "kaspi-purchase" }?.bankOff, true)
   }
 
   @MainActor
   func testWhatIsThisMakesARuleAndPreviewsIt() async throws {
-    let script = try String(contentsOf: Fixtures.parseJS, encoding: .utf8)
-    let parser = try Parser(script: script)
     let line = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Оплата: 3 000 ₸\nSHOP\nДоступно: 1 ₸"}"#,
                                         at: Fixtures.date("2026-12-07T12:00:00+05:00"))
     let reaction = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Name N.: ❤️"}"#,
                                             at: Fixtures.date("2026-12-07T12:05:00+05:00"))
     let data = Fixtures.text + "\n" + line + "\n" + reaction
-    let teacher = try Teacher(script: script, loaded: Loaded(data: data, edits: ""))
-    let push = try XCTUnwrap(try parser.captured(data).first { $0.body.hasPrefix("Оплата") })
+    let teacher = Teacher(loaded: Loaded(data: data, edits: ""))
+    let push = try XCTUnwrap(Parser.captured(data).first { $0.body.hasPrefix("Оплата") })
     let amounts = teacher.amounts(in: push)
     XCTAssertEqual(amounts.map(\.value), [3000, 1], "the amount and the balance are offered")
     let rule = try XCTUnwrap(teacher.suggest(push, kind: "payment", id: "own-t", amount: amounts[0].at, merchant: .line(1)))
@@ -378,7 +376,7 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(preview.months.first, RulePreview.Month(month: "2026-12", value: 3000, count: 1))
 
     // An Ignore as broad as the title "Kaspi Gold" never takes a purchase out of spending.
-    let heart = try XCTUnwrap(try parser.captured(data).first { $0.body.hasPrefix("Name") })
+    let heart = try XCTUnwrap(Parser.captured(data).first { $0.body.hasPrefix("Name") })
     XCTAssertEqual(teacher.suggest(heart, kind: "ignore", id: "own-h", amount: nil, merchant: nil)?.when?.body?.starts, .init(["Name N.: ❤️"]))
     let broad = Rule(id: "own-gold", app: "Kaspi", kind: "ignore", when: .init(title: .init(starts: .init(["Kaspi Gold"]))))
     let broadPreview = await teacher.preview(broad)
@@ -386,27 +384,27 @@ final class LedgerTests: XCTestCase {
   }
 
   func testASecurityCodeIsNeverSavedAndCashbackIsIgnored() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let parser = Parser()
     let code = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Вы совершаете платеж в SHOP 1 500 ₸\nКод: 000000"}"#)
     let buy = Capture.notificationLine(#"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 500 ₸\nSHOP\nДоступно: 1 ₸"}"#)
-    XCTAssertFalse(parser.shouldSave(code))
-    XCTAssertTrue(parser.shouldSave(buy))
-    XCTAssertTrue(parser.shouldSave("not json"), "anything unexpected is saved: capture beats parsing")
+    XCTAssertFalse(Parser.shouldSave(code))
+    XCTAssertTrue(Parser.shouldSave(buy))
+    XCTAssertTrue(Parser.shouldSave("not json"), "anything unexpected is saved: capture beats parsing")
     let cashback = Capture.notificationLine(#"{"app":"Freedom","title":"Кешбэк за покупку","subtitle":"","body":"+165,8 ₸\nARBUZ"}"#,
                                             at: Fixtures.date("2026-12-07T12:01:00+05:00"))
-    let pushes = try parser.reparse(buy + "\n" + cashback)
+    let pushes = parser.reparse(buy + "\n" + cashback)
     let uses = Ledger.uses(pushes)
     XCTAssertEqual(uses[pushes.first { $0.merchant == "SHOP" }?.id ?? ""], .used)
     XCTAssertEqual(uses[pushes.first { $0.title == "Кешбэк за покупку" }?.id ?? ""], .ignored)
   }
 
   func testCapturedLinesReadAsThePushesTheyWere() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let parser = Parser()
     let at = Fixtures.date("2026-12-07T12:53:26+05:00")
     // What the automation's Dictionary arrives as.
     let given = #"{"app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 2 500 ₸\nSMALL\nДоступно: 1 ₸"}"#
     let line = Capture.notificationLine(given, at: at)
-    let kaspi = try XCTUnwrap(try parser.reparse(line).first)
+    let kaspi = try XCTUnwrap(parser.reparse(line).first)
     XCTAssertEqual(kaspi.app, "Kaspi.kz")
     XCTAssertEqual(kaspi.value, 2500)
     XCTAssertEqual(kaspi.merchant, "SMALL")
@@ -415,8 +413,8 @@ final class LedgerTests: XCTestCase {
     let plain = try JSONSerialization.jsonObject(with: Data(Capture.notificationLine("Title\nBody", at: at).utf8)) as? [String: String]
     XCTAssertEqual(plain?["body"], "Title\nBody")
     XCTAssertEqual(plain?["app"], "")
-    // A typed payment: parse.js Manual, the picked category kept, "other" none.
-    let typed = try parser.reparse(ManualEntry(what: "Coffee", category: "food", amount: 1500.5, date: at).line
+    // A typed payment, the picked category kept, "other" none.
+    let typed = parser.reparse(ManualEntry(what: "Coffee", category: "food", amount: 1500.5, date: at).line
       + "\n" + ManualEntry(what: "Taxi", category: "other", amount: 900, date: at.addingTimeInterval(60)).line)
     XCTAssertEqual(typed.map(\.merchant), ["Coffee", "Taxi"])
     XCTAssertEqual(typed.map(\.value), [1500.5, 900])
@@ -424,8 +422,8 @@ final class LedgerTests: XCTestCase {
   }
 
   func testCorrectionsApplyThroughJavaScriptCore() throws {
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
-    let plain = try parser.reparse(Fixtures.text)
+    let parser = Parser()
+    let plain = parser.reparse(Fixtures.text)
     let wolt = try XCTUnwrap(plain.first { $0.merchant == "WOLT.COM" })
     let shop = try XCTUnwrap(plain.first { $0.merchant == "SOME SHOP" })
     let at = Fixtures.date("2026-11-25T12:00:00+05:00")
@@ -434,23 +432,23 @@ final class LedgerTests: XCTestCase {
       Correction.hide(id: try XCTUnwrap(shop.id)).line(at: at),
       Correction.merchantCategory(merchant: "YANDEX.GO", value: "taxi").line(at: at)
     ].joined(separator: "\n")
-    let pushes = try parser.reparse(Fixtures.text, edits: edits)
+    let pushes = parser.reparse(Fixtures.text, edits: edits)
     XCTAssertEqual(pushes.first { $0.id == wolt.id }?.category, "delivery")
     XCTAssertEqual(pushes.first { $0.id == wolt.id }?.edited, ["category"])
     XCTAssertTrue(pushes.first { $0.id == shop.id }?.isHidden ?? false)
     XCTAssertEqual(Set(pushes.filter { $0.merchant == "YANDEX.GO" }.map(\.category)), ["taxi"])
     XCTAssertFalse(Ledger.payments(pushes).contains { $0.id == shop.id }, "hidden is out of totals")
-    XCTAssertEqual(parser.categories(edits: edits).map(\.name), ["food", "transport", "subscriptions", "delivery", "taxi", "other"])
-    XCTAssertEqual(parser.categories(edits: edits).first, ExpenseCategory(name: "food", symbol: "fork.knife", color: "green"))
-    // The Categories screen's lines, as parse.js reads them.
+    XCTAssertEqual(Reparse.categories(edits: edits).map(\.name), ["food", "transport", "subscriptions", "delivery", "taxi", "other"])
+    XCTAssertEqual(Reparse.categories(edits: edits).first, ExpenseCategory(name: "food", symbol: "fork.knife", color: "green"))
+    // The Categories screen's lines, as the parser reads them.
     let later = Fixtures.date("2026-12-31T12:00:00+05:00")
     let more = [Correction.renameCategory(name: "taxi", to: "transport"), .categoryStyle(name: "delivery", symbol: "bag.fill", color: "pink"),
                 .orderCategories(["delivery"]), .removeMerchantCategory(merchant: "WOLT")]
       .map { $0.line(at: later) }.joined(separator: "\n")
-    let list: [ExpenseCategory] = parser.categories(edits: edits + "\n" + more)
+    let list: [ExpenseCategory] = Reparse.categories(edits: edits + "\n" + more)
     XCTAssertEqual(list.map(\.name), ["delivery", "food", "transport", "subscriptions", "other"])
     XCTAssertEqual(list.first, ExpenseCategory(name: "delivery", symbol: "bag.fill", color: "pink"), "no WOLT rule left")
-    XCTAssertEqual(Set(try parser.reparse(Fixtures.text, edits: edits + "\n" + more).filter { $0.merchant == "YANDEX.GO" }.map(\.category)),
+    XCTAssertEqual(Set(parser.reparse(Fixtures.text, edits: edits + "\n" + more).filter { $0.merchant == "YANDEX.GO" }.map(\.category)),
                    ["transport"])
   }
 
@@ -564,8 +562,8 @@ final class SampleTests: XCTestCase {
     calendar.timeZone = TimeZone(identifier: "Asia/Almaty")!
     let loaded = Sample.loaded(now: now, calendar: calendar)
     XCTAssertEqual(loaded, Sample.loaded(now: now, calendar: calendar), "the same sample every time")
-    let reader = Reader(parser: try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8)))
-    let reading = try await reader.read(loaded)
+    let reader = Reader()
+    let reading = await reader.read(loaded)
     let payments = Ledger.payments(reading.pushes)
     XCTAssertGreaterThan(payments.count, 80)
     XCTAssertTrue(reading.pushes.allSatisfy { ($0.date ?? now) <= now })

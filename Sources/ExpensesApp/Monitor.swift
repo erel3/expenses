@@ -16,14 +16,13 @@ final class Monitor {
   let feed = Feed()
   /// The container's Documents folder, once iCloud has handed it over; nil while iCloud is off.
   private var folder: URL?
-  private let reader: Result<Reader, Error>
+  private let reader = Reader()
   private var presenter: Presenter?
   private var timer: Timer?
   private var lastSnapshot: Snapshot?
   private var reads = 0
 
   init() {
-    reader = Result { try Reader() }
     // The last reading at once; the first read replaces it.
     if let cached = Reading.cached() { feed.show(cached) }
   }
@@ -94,11 +93,10 @@ final class Monitor {
   /// Bank statements (PDF) into the Expenses folder, then read again. One line per file.
   /// Then reads, and adds what the merge did.
   func importStatements(_ pdfs: [URL]) async -> [String] {
-    guard let parser = try? Parser() else { return ["parse.js is missing"] }
     guard let folder else { return ["iCloud Drive is off for Expenses"] }
     let reports = pdfs.map { pdf in
       do {
-        let result = try StatementImport.run(pdf, parser: parser, into: folder)
+        let result = try StatementImport.run(pdf, into: folder)
         return "\(pdf.lastPathComponent): \(result.rows) rows, \(result.from) to \(result.to)"
       } catch {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
@@ -117,13 +115,6 @@ final class Monitor {
   private func readNow() async {
     // The sample reads itself; nothing real is read, shown or handed to the widget meanwhile.
     guard let folder, !feed.isSample else { return }
-    let reader: Reader
-    switch self.reader {
-    case .success(let value): reader = value
-    case .failure(let error):
-      feed.problem = "\(error)"
-      return
-    }
     reads += 1
     feed.isReading = true
     defer {

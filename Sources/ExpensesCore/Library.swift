@@ -1,6 +1,6 @@
 import Foundation
 
-/// The texts parse.js is given: every data file joined, every edits file joined, every rules file joined.
+/// The texts the parser is given: every data file joined, every edits file joined, every rules file joined.
 public struct Loaded: Equatable, Sendable {
   public var data: String
   public var edits: String

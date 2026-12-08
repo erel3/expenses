@@ -14,16 +14,16 @@ public final class Feed {
   /// Why the last read failed, shown in the window's footer; nil when it worked.
   public var problem: String?
   public var updated: Date?
-  /// Every category in the owner's order, with its look and merchant rules (parse.js
+  /// Every category in the owner's order, with its look and merchant rules (the parser
   /// `categories`), "other" last.
   public var categoryList: [ExpenseCategory]
   /// The names a correction can pick, in that order.
   public var categories: [String] { categoryList.map(\.name) }
   /// Each category's look, by name: the environment's `categoryLooks`.
   public var looks: [String: ExpenseCategory] { Dictionary(categoryList.map { ($0.name, $0) }) { $1 } }
-  /// Merchants charged on a regular interval (parse.js `subscriptions`), coming next first.
+  /// Merchants charged on a regular interval (the parser's `subscriptions`), coming next first.
   public var subscriptions: [Subscription] = []
-  /// Every push as captured, newest first (parse.js `captured`): the Notifications tab.
+  /// Every push as captured, newest first (the parser's `captured`): the Notifications tab.
   public var captured: [Push] = []
   /// What became of each captured notification, by id: worked out once per read.
   public var uses: [String: Ledger.Use] = [:]
@@ -34,7 +34,7 @@ public final class Feed {
   public var canCorrect: Bool { applyAll != nil }
   /// Saves a payment typed in (appended to the app's data file); nil: no Add button.
   @ObservationIgnored public var add: ((ManualEntry) -> Void)?
-  /// Every rule (parse.js `ruleList`): own ones first, each with its switch.
+  /// Every rule (`Rules.list`): own ones first, each with its switch.
   public var rules: [Rule] = []
   /// The banks with built-in rules, each with its switch.
   public var banks: [Bank] = []

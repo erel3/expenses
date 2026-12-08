@@ -4,7 +4,7 @@ import Foundation
 import XCTest
 
 /// A Freedom-like statement drawn as a PDF (made-up rows): its details wrap around the row in their
-/// own column, which PDFKit's plain text mixes up. `StatementImport.text` hands parse.js the
+/// own column, which PDFKit's plain text mixes up. `StatementImport.text` hands the parser the
 /// layout instead, and the rows come back whole.
 final class StatementImportTests: XCTestCase {
   private struct Piece {
@@ -56,8 +56,7 @@ final class StatementImportTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: file) }
     let text = try StatementImport.text(of: file)
     XCTAssertTrue(text.hasPrefix("layout\n"))
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
-    let lines = try parser.parseStatement(text)
+    let lines = try Parser.parseStatement(text)
     let rows = lines.dropFirst().compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
     XCTAssertEqual(rows.compactMap { $0["body"] as? String }, [
       "07.12.2026 -100.00 ₸ KZT Платеж\nТОО \"Shop\" За оплату товара заказ 0000000 Shop",
@@ -66,29 +65,24 @@ final class StatementImportTests: XCTestCase {
 
     let folder = FileManager.default.temporaryDirectory.appending(path: "statements-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
-    let result = try StatementImport.run(file, parser: parser, into: folder, id: "abc123")
+    let result = try StatementImport.run(file, into: folder, id: "abc123")
     XCTAssertEqual(result.file.lastPathComponent, "freedom-2025-12-08_2026-12-08-abc123.json")
-    let payments = try parser.reparse(String(contentsOf: result.file, encoding: .utf8))
+    let payments = Parser().reparse(try String(contentsOf: result.file, encoding: .utf8))
     XCTAssertEqual(payments.map(\.merchant), ["SHOP ALMATY KZ", "Shop"])
     XCTAssertTrue(payments.allSatisfy(\.isStatement))
   }
 
   /// `EXPENSES_STATEMENTS=/dir just test`: every statement PDF in the folder (the owner's real ones,
-  /// never in the repo) read as an import reads it, by parse.js and by the Swift parser; nothing
-  /// is written.
+  /// never in the repo) read as an import reads it; nothing is written.
   func testRealStatementsInAFolderAllRead() throws {
     guard let path = ProcessInfo.processInfo.environment["EXPENSES_STATEMENTS"] else { throw XCTSkip("EXPENSES_STATEMENTS not set") }
-    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
     let pdfs = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil)
       .filter { $0.pathExtension.lowercased() == "pdf" }
     XCTAssertFalse(pdfs.isEmpty)
     for pdf in pdfs {
       do {
-        let text = try StatementImport.text(of: pdf)
-        let lines = try parser.parseStatement(text)
+        let lines = try Parser.parseStatement(StatementImport.text(of: pdf))
         print("\(pdf.lastPathComponent): \(lines.first ?? ""), \(lines.count - 1) rows")
-        // The Swift parser reads every line the same (architecture v2: parse.js retires).
-        XCTAssertEqual(try Statements.parse(text), lines.compactMap { JSON.parse($0) }, pdf.lastPathComponent)
       } catch {
         XCTFail("\(pdf.lastPathComponent): \(error)")
       }

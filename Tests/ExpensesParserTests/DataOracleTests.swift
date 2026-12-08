@@ -82,6 +82,8 @@ final class DataOracleTests: XCTestCase {
 
   private func node(_ input: JSON) throws -> JSON {
     let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Golden")
+    let script = folder.appending(path: "../../../../expenses-capture/parse.js").standardized
+    try XCTSkipUnless(FileManager.default.fileExists(atPath: script.path), "no parse.js next to the app: the golden cases are the record")
     let file = FileManager.default.temporaryDirectory.appending(path: "oracle-\(UUID()).json")
     try input.serialized.write(to: file, atomically: true, encoding: .utf8)
     defer { try? FileManager.default.removeItem(at: file) }

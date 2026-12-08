@@ -30,7 +30,7 @@ struct StatementSupportSection: View {
       let scoped = pdf.startAccessingSecurityScopedResource()
       defer { if scoped { pdf.stopAccessingSecurityScopedResource() } }
       do {
-        let text = try Parser().anonymizeStatement(try StatementImport.text(of: pdf))
+        let text = Statements.anonymize(try StatementImport.text(of: pdf))
         sample = Sample(name: pdf.deletingPathExtension().lastPathComponent, text: text)
         problem = nil
       } catch {

@@ -1,6 +1,6 @@
 # The iPhone app and widget. `just ios-project` generates Expenses.xcodeproj from this file (the
 # project itself is not committed). The code is shared with the Mac through the local package:
-# ExpensesCore (payments, parse.js in JavaScriptCore, sums) and ExpensesUI (widget and list views);
+# ExpensesParser (reads the notifications), ExpensesCore (payments, sums) and ExpensesUI (widget and list views);
 # the widget target compiles the Mac widget's own source.
 name: Expenses
 options:
@@ -27,9 +27,6 @@ targets:
       - path: Shared
       - path: ../Sources/ExpensesApp/SpendingIntent.swift
       - path: Assets.xcassets
-      # The one parser the phone automation, `just reparse` and the Mac app also run.
-      - path: ../../expenses-capture/parse.js
-        buildPhase: resources
       # The Mac's manifest: collects nothing, UserDefaults for settings and the App Group.
       - path: ../App/PrivacyInfo.xcprivacy
         buildPhase: resources

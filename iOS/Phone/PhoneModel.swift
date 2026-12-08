@@ -6,7 +6,7 @@ import WidgetKit
 
 /// The iPhone's reader. iOS gives an app no file watching in the background, so it reads when it
 /// opens, when it comes back to the foreground, and right after Log Payment saved a notification.
-/// Same files and the same parse.js as the Mac app and `just reparse`; it writes only this
+/// Same files and the same parser as the Mac app and `just reparse`; it writes only this
 /// install's own files.
 @MainActor @Observable
 final class PhoneModel {
@@ -18,7 +18,7 @@ final class PhoneModel {
   /// The container's Documents folder, once iCloud handed it over.
   @ObservationIgnored private var folder: URL?
   @ObservationIgnored private var resolving: Task<Void, Never>?
-  @ObservationIgnored private let reader: Result<Reader, Error> = Result { try Reader() }
+  @ObservationIgnored private let reader = Reader()
   @ObservationIgnored private var reads = 0
   /// The last read's notification update: Log Payment waits for it, or iOS may suspend the app
   /// before the reminders are scheduled.
@@ -54,13 +54,12 @@ final class PhoneModel {
   /// Kaspi Gold statements picked in Files or shared from another app, into the container.
   /// Then reads, and adds what the merge did.
   func importStatements(_ pdfs: [URL]) async -> String {
-    guard let parser = try? Parser() else { return "parse.js is missing" }
     guard let folder else { return "Turn on iCloud Drive for Expenses first" }
     let reports = pdfs.map { pdf in
       let scoped = pdf.startAccessingSecurityScopedResource()
       defer { if scoped { pdf.stopAccessingSecurityScopedResource() } }
       do {
-        let result = try StatementImport.run(pdf, parser: parser, into: folder)
+        let result = try StatementImport.run(pdf, into: folder)
         return "\(result.rows) rows, \(result.from) to \(result.to)"
       } catch {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
@@ -99,13 +98,6 @@ final class PhoneModel {
           await readNow()
         }
       }
-      return
-    }
-    let reader: Reader
-    switch self.reader {
-    case .success(let value): reader = value
-    case .failure(let error):
-      feed.problem = "\(error)"
       return
     }
     reads += 1

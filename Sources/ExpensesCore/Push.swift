@@ -13,15 +13,15 @@ public struct Push: Codable, Hashable, Sendable {
   /// What the payment cost in `currency`: positive for a purchase, negative for a refund.
   public var amount: Double?
   public var currency: String?
-  /// What it is in the base currency (Settings → Currency), what every total adds up. parse.js
+  /// What it is in the base currency (Settings → Currency), what every total adds up. The parser
   /// gives tenge (`kzt`: the amount itself, the bank's conversion, or the balance difference);
   /// the Reader converts for another base. nil: not known (no conversion, no rate yet).
   public var value: Double?
   public var merchant: String?
-  /// "" when parse.js has no category for the merchant.
+  /// "" when the parser has no category for the merchant.
   public var category: String?
   public var error: String?
-  /// A hash of what was received (parse.js `pushId`): what corrections point at.
+  /// A hash of what was received (`Entry.pushID`): what corrections point at.
   public var id: String?
   /// Hidden by a correction: out of every total, listed only on request.
   public var hidden: Bool?
@@ -93,14 +93,14 @@ public struct Push: Codable, Hashable, Sendable {
   /// `time` carries the phone's offset ("2026-11-20T16:19:56+05:00"); nil for an unreadable line.
   public var date: Date? { Push.parseTime(time) }
 
-  /// The category to show and group by: parse.js leaves unknown merchants with "".
+  /// The category to show and group by: the parser leaves unknown merchants with "".
   public var shownCategory: String { (category ?? "").isEmpty ? "other" : category! }
 
   public static func parseTime(_ text: String) -> Date? {
     fastTime(text) ?? (try? Date(text, strategy: .iso8601))
   }
 
-  /// "2026-12-07T13:58:00+05:00", the one shape the apps and parse.js write, read with integer
+  /// "2026-12-07T13:58:00+05:00", the one shape the apps and the parser write, read with integer
   /// math: the ISO formatter is far slower, and the window reads 12 000 times per redraw.
   static func fastTime(_ text: String) -> Date? {
     let bytes = Array(text.utf8)

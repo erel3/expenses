@@ -190,14 +190,10 @@ final class RenderTests: XCTestCase {
                      when: .init(title: .init(starts: .init(["Kaspi"]), without: .init(["Gold"])), body: .init(contains: .init(["Бонус"]))))
     try renderWindow(RuleEditor(rule: bonus, isNew: false) { _ in }, name: "rule-editor-conditions")
     try renderWindow(RuleEditor(rule: Rule(id: "own-y", app: "Kaspi.kz", kind: "dont-save"), isNew: true) { _ in }, name: "rule-editor-dont-save")
-    let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().appending(path: "expenses-capture/parse.js")
-    let source = try String(contentsOf: script, encoding: .utf8)
-    let parser = try Parser(script: source)
     let unknown = #"{"app":"Kaspi.kz","body":"Оплата: 3 000 ₸\nSHOP\nДоступно: 1 ₸","subtitle":"","time":"2026-11-27T12:00:00+05:00","title":"Kaspi Gold"}"#
     let ad = #"{"app":"Halyk","body":"Tickets are on sale now.","subtitle":"","time":"2026-11-27T12:05:00+05:00","title":"🎟️ Presale is live"}"#
-    let teacher = try Teacher(script: source, loaded: Loaded(data: unknown + "\n" + ad, edits: ""))
-    let notes = try parser.captured(unknown + "\n" + ad)
+    let teacher = Teacher(loaded: Loaded(data: unknown + "\n" + ad, edits: ""))
+    let notes = Parser.captured(unknown + "\n" + ad)
     try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Kaspi.kz" }!, feed: captured, teacher: teacher), name: "what-is-this")
     try renderWindow(WhatIsThisView(push: notes.first { $0.app == "Halyk" }!, feed: captured, teacher: teacher), name: "what-is-this-ad")
     var card = Push(time: "2026-11-20T12:00:00+05:00", app: "Kaspi statement", title: "", body: "", amount: 9000,
@@ -274,9 +270,7 @@ final class RenderTests: XCTestCase {
   /// payments back when it ends.
   @MainActor
   func testSampleDataComesAndGoes() async throws {
-    let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().appending(path: "expenses-capture/parse.js")
-    let reader = Reader(parser: try Parser(script: String(contentsOf: script, encoding: .utf8)))
+    let reader = Reader()
     let feed = Feed(pushes: Self.pushes)
     var saved: [Correction] = []
     feed.applyAll = { saved += $0 }

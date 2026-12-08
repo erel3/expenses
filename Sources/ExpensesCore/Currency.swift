@@ -1,7 +1,7 @@
 import Foundation
 
 /// The currency totals are shown in, chosen in Settings (a correction line, so every device shows
-/// the same). parse.js gives every amount in tenge (`kzt`, the banks it reads are Kazakh); with
+/// the same). The parser gives every amount in tenge (`kzt`, the banks it reads are Kazakh); with
 /// another base the Reader converts, and `Push.value` is in that base.
 public enum Currency {
   public static let tenge = "KZT"
@@ -59,7 +59,7 @@ public enum Converter {
     return abs(index(one) - index(other))
   }
 
-  /// Every payment's `value` (tenge, from parse.js) in `base` instead.
+  /// Every payment's `value` (tenge, from the parser) in `base` instead.
   public static func convert(_ pushes: [Push], to base: String, rates: MonthlyRates) -> [Push] {
     guard base != Currency.tenge else { return pushes }
     return pushes.map { push in

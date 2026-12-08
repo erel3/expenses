@@ -2,11 +2,11 @@ import Foundation
 import PDFKit
 
 /// A bank statement (PDF: Kaspi Gold, Freedom Deposit Card; Russian, Kazakh or English) into the
-/// container: its text through PDFKit, its rows through parse.js `parseStatement`, written as
+/// container: its text through PDFKit, its rows through `Statements.parse`, written as
 /// `<bank>-<from>_<to>[-<language>]-<install id>.json` ("kaspi-…", "freedom-…-en-…"). The same statement
 /// again on this install replaces its own file; on another device it is that install's file (one
 /// writer per file), and the two copies meet as overlapping statements do: through the rows' ids,
-/// each day from the latest issued. parse.js merges the pushes and manual entries of the days a
+/// each day from the latest issued. The parser merges the pushes and manual entries of the days a
 /// statement covers (the statement wins).
 public enum StatementImport {
   public struct Result: Sendable {
@@ -18,7 +18,7 @@ public enum StatementImport {
 
   /// A Kaspi statement's plain text (every page joined; its stored rows are that text). Any other
   /// PDF as its layout: "layout", then "page\ty\tx\ttext" per line of text PDFKit finds (y from the
-  /// bottom, the line's middle; x its left edge), which parse.js puts back into rows (`layoutRows`):
+  /// bottom, the line's middle; x its left edge), which the parser puts back into rows (`layoutRows`):
   /// Freedom wraps a row's details around it, and the plain text mixes neighbouring rows up.
   public static func text(of pdf: URL) throws -> String {
     guard let document = PDFDocument(url: pdf) else { throw LibraryError("\(pdf.lastPathComponent) is not a PDF") }
@@ -40,8 +40,8 @@ public enum StatementImport {
   }
 
   /// Writes the statement into `folder` (the container). Only the importing install writes it.
-  public static func run(_ pdf: URL, parser: Parser, into folder: URL, id: String = ICloud.installID) throws -> Result {
-    let lines = try parser.parseStatement(text(of: pdf))
+  public static func run(_ pdf: URL, into folder: URL, id: String = ICloud.installID) throws -> Result {
+    let lines = try Parser.parseStatement(text(of: pdf))
     guard let header = lines.first.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }),
           let from = header["from"] as? String, let to = header["to"] as? String else {
       throw LibraryError("\(pdf.lastPathComponent): no statement period")

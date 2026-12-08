@@ -1,6 +1,6 @@
 import Foundation
 
-/// A change to the rules, appended to this install's rules-<device>-<id>.json; parse.js
+/// A change to the rules, appended to this install's rules-<device>-<id>.json; the parser
 /// `readRules` takes the last line per rule id, every device's together.
 public enum RuleChange: Equatable, Sendable {
   /// An own rule added or changed.

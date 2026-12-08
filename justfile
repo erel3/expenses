@@ -3,8 +3,6 @@
 # Batteries' recipe).
 
 sign_id := env("CODESIGN_ID", "Developer ID Application: Andrey Kim (73R36N2A46)")
-# The parser the app runs: expenses-capture's parse.js, the same file the phone and `just reparse` run.
-capture := env("EXPENSES_CAPTURE", "../expenses-capture")
 notarize_profile := env("NOTARIZE_PROFILE", "Notarize")
 # The Mac App Store build signs with these (`just appstore-mac`).
 store_sign_id := env("STORE_CODESIGN_ID", "Apple Distribution: Andrey Kim (73R36N2A46)")
@@ -16,7 +14,19 @@ appex := app + "/Contents/PlugIns/ExpensesWidget.appex"
 build:
   swift build
 
-# Build and sign dist/Expenses.app with the widget and parse.js inside. Installs and launches nothing.
+# Parse every file of the app's iCloud container again into the Mac's copy,
+# ~/.local/share/expenses/payments.json (read only: the iCloud files are the apps' to write). The
+# statement merge's report goes to the terminal.
+reparse:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  swift build -c release --product ExpensesApp
+  store="$HOME/.local/share/expenses"
+  mkdir -p "$store"
+  "$(swift build -c release --show-bin-path)/ExpensesApp" --reparse > "$store/payments.json.new"
+  mv "$store/payments.json.new" "$store/payments.json"
+
+# Build and sign dist/Expenses.app with the widget inside. Installs and launches nothing.
 app: (_bundle "direct")
 
 # Sandboxed, no updater (`-DAPPSTORE`), signed for the store. Needs the two Mac App Store profiles
@@ -45,7 +55,6 @@ appstore-mac-upload: appstore-mac
 _bundle variant:
   #!/usr/bin/env bash
   set -euo pipefail
-  test -f "{{capture}}/parse.js" || { echo "no {{capture}}/parse.js: build from the expenses workspace, or set EXPENSES_CAPTURE"; exit 1; }
   profiles="$HOME/.local/share/expenses/profiles"
   if [ "{{variant}}" = appstore ]; then
     flags=(-Xswiftc -DAPPSTORE)
@@ -71,7 +80,6 @@ _bundle variant:
   mkdir -p "{{app}}/Contents/MacOS" "{{app}}/Contents/Resources" "{{appex}}/Contents/MacOS" "{{appex}}/Contents/Resources"
   cp "$bin/ExpensesApp" "{{app}}/Contents/MacOS/Expenses"
   cp "$bin/ExpensesWidget" "{{appex}}/Contents/MacOS/ExpensesWidget"
-  cp "{{capture}}/parse.js" "{{app}}/Contents/Resources/parse.js"
   # Siri and Shortcuts find the app's intents (SpendingIntent) only through Metadata.appintents,
   # which Xcode writes and `swift build` does not: made here from the compiler's const values,
   # as Xcode's "Extract App Intents Metadata" step does.
@@ -189,7 +197,6 @@ _iphone:
 ios-build: ios-project
   #!/usr/bin/env bash
   set -euo pipefail
-  test -f "{{capture}}/parse.js" || { echo "no {{capture}}/parse.js: build from the expenses workspace"; exit 1; }
   rm -rf .build/ios/Expenses.xcarchive .build/ios/export
   xcodebuild -project iOS/Expenses.xcodeproj -scheme ExpensesPhone -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath .build/ios -archivePath .build/ios/Expenses.xcarchive \
@@ -203,7 +210,6 @@ ios-build: ios-project
 ios-appstore: ios-project
   #!/usr/bin/env bash
   set -euo pipefail
-  test -f "{{capture}}/parse.js" || { echo "no {{capture}}/parse.js: build from the expenses workspace"; exit 1; }
   rm -rf .build/ios/Expenses.xcarchive .build/ios/appstore
   xcodebuild -project iOS/Expenses.xcodeproj -scheme ExpensesPhone -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath .build/ios -archivePath .build/ios/Expenses.xcarchive \
