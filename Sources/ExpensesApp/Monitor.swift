@@ -165,7 +165,7 @@ final class Monitor {
     guard let store else { return }
     Task {
       let kept = await Task.detached(priority: .userInitiated) { () -> (Reading, Overview)? in
-        guard let reading = try? store.launch(since: .distantPast) else { return nil }
+        guard let reading = try? store.launch(since: nil) else { return nil }
         return (reading, Overview(reading))
       }.value
       if let (reading, overview) = kept, !readShown { feed.show(reading, overview: overview) }

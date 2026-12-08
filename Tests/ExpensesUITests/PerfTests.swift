@@ -50,12 +50,19 @@ final class PerfTests: XCTestCase {
     let folder = FileManager.default.temporaryDirectory.appending(path: "perf-store-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     let store = try LocalStore(at: folder.appending(path: "expenses.sqlite"))
-    try await time("store save") { try store.save(reading) }
+    try await time("store save, first") { try store.save(reading) }
+    var next = reading
+    var new = Push(time: "2026-12-31T12:00:00+05:00", app: "Kaspi.kz", title: "Kaspi Gold", body: "Покупка: 1 500 ₸\nSHOP")
+    new.id = "new-one"
+    new.amount = 1500
+    next.pushes.append(new)
+    next.captured.insert(new, at: 0)
+    try await time("store save, one notification more") { try store.save(next) }
     let newest = reading.pushes.compactMap(\.date).max() ?? .now
     let month = Calendar.current.date(byAdding: .month, value: -2, to: newest) ?? newest
     let launched = try await time("store launch, 2 months") { try store.launch(since: month) }
     print("PERF launch pushes \(launched?.pushes.count ?? 0)")
-    let whole = try await time("store launch, everything") { try store.launch(since: .distantPast) }
-    XCTAssertEqual(whole?.pushes.count, reading.pushes.count)
+    let whole = try await time("store launch, everything") { try store.launch(since: nil) }
+    XCTAssertEqual(whole?.pushes.count, next.pushes.count)
   }
 }
