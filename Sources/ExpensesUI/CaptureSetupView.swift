@@ -14,9 +14,10 @@ public struct CaptureSetupView: View {
   @State private var trying = false
   @State private var guiding = false
 
-  /// The ready automation, the owner's "Handle Payment" signed for anyone (`shortcuts sign --mode
-  /// anyone`; the certificate is Apple's, no name in it, valid to 2028-01-05: sign it again before).
-  /// In the iPhone app's bundle; shared to Shortcuts, which shows its own Add dialog (owner: no link).
+  /// The ready automation, the owner's "Handle Payment" (`iOS/Handle Payment.plist`) signed for
+  /// anyone by `just _automation` (Apple's certificate, no name in it, about 13 months: every App
+  /// Store build signs it afresh). In the iPhone app's bundle; shared to Shortcuts, which shows its
+  /// own Add dialog (owner: no link).
   static let automationFile = Bundle.main.url(forResource: "Handle Payment", withExtension: "shortcut")
 
   /// A built-in payment rule of a bank that is on, with its example and what it reads: what a
