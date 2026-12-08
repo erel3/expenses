@@ -1,5 +1,8 @@
 import ExpensesCore
 import SwiftUI
+#if os(iOS)
+import SafariServices
+#endif
 
 /// Onboarding: which banks, then how to have every bank notification saved: one automation in the
 /// Shortcuts app. iOS 27 shares an automation as a shortcut with its trigger, so the ready one is
@@ -13,6 +16,7 @@ public struct CaptureSetupView: View {
   @Environment(\.dismiss) private var dismiss
   @State private var trying = false
   @State private var guiding = false
+  @State private var browsing = false
 
   /// The ready automation, shared from the owner's iPhone ("Handle Payment").
   static let automationLink = URL(string: "https://www.icloud.com/shortcuts/aaa734be04174b86968c3f984456bf7a")!
@@ -31,6 +35,10 @@ public struct CaptureSetupView: View {
 
   private var captured: [Push] { feed.captured }
 
+  private var addLabel: some View {
+    Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
+  }
+
   private func step(_ number: Int, _ text: String) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text("\(number).").monospacedDigit().foregroundStyle(.secondary)
@@ -47,14 +55,14 @@ public struct CaptureSetupView: View {
     NavigationStack {
       List {
         Section {
-          Link(destination: Self.automationLink) {
-            Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
-          }
-          // The iCloud page in an in-app browser, as Safari opens it: handed straight to Shortcuts
-          // from the app, the link opened Shortcuts without the import (owner's iPhone,
+          // The iCloud page in Safari's view, as Safari opens it: handed straight to Shortcuts
+          // from the app, the link opened Shortcuts without the import, and
+          // `OpenURLAction.systemAction(prefersInApp:)` did nothing at all (owner's iPhone,
           // 2026-12-08); from Safari, Get Shortcut imported it.
           #if os(iOS)
-          .environment(\.openURL, OpenURLAction { .systemAction($0, prefersInApp: true) })
+          Button { browsing = true } label: { addLabel }
+          #else
+          Link(destination: Self.automationLink) { addLabel }
           #endif
           VStack(alignment: .leading, spacing: 6) {
             step(1, "Tap Add the Automation, then Add Shortcut in Shortcuts.")
@@ -106,9 +114,23 @@ public struct CaptureSetupView: View {
       }
       .navigationTitle("Automatic Capture")
       .sheet(isPresented: $guiding) { CaptureGuide(banks: feed.banks.filter(\.on).map(\.name)) }
+      #if os(iOS)
+      .sheet(isPresented: $browsing) { SafariView(url: Self.automationLink).ignoresSafeArea() }
+      #endif
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
       }
     }
   }
 }
+
+#if os(iOS)
+/// A web page in Safari's view inside the app.
+struct SafariView: UIViewControllerRepresentable {
+  let url: URL
+
+  func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+
+  func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+#endif
