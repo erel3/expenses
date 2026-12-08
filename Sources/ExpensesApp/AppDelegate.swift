@@ -60,10 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     panel.message = "Kaspi Gold or Freedom Deposit Card statements (PDF, any language)"
     guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
     Task {
-      let lines = await monitor.importStatements(panel.urls)
+      let report = await monitor.importStatements(panel.urls)
       let alert = NSAlert()
-      alert.messageText = "Imported"
-      alert.informativeText = lines.joined(separator: "\n") + "\n\nSettings → Statement Merge lists every match and drop."
+      alert.messageText = report.title
+      alert.informativeText = report.text
       alert.runModal()
     }
   }

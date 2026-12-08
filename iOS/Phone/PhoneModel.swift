@@ -32,6 +32,7 @@ final class PhoneModel {
   @ObservationIgnored private(set) var notifying: Task<Void, Never>?
 
   private init() {
+    SubscriptionNotifier.listen()
     // The last reading at once (no empty screen while the first read runs, seconds on an iPhone).
     if let kept = try? store?.launch() { feed.show(kept) }
     showKeptHistory()
@@ -61,20 +62,24 @@ final class PhoneModel {
 
   /// Kaspi Gold statements picked in Files or shared from another app, into the container.
   /// Then reads, and adds what the merge did.
-  func importStatements(_ pdfs: [URL]) async -> String {
-    guard let folder else { return "Turn on iCloud Drive for Expenses first" }
+  func importStatements(_ pdfs: [URL]) async -> ImportReport {
+    guard let folder else { return ImportReport(lines: ["Turn on iCloud Drive for Expenses first"], imported: 0, total: pdfs.count) }
+    var imported = 0
     let reports = pdfs.map { pdf in
       let scoped = pdf.startAccessingSecurityScopedResource()
       defer { if scoped { pdf.stopAccessingSecurityScopedResource() } }
       do {
         let result = try StatementImport.run(pdf, into: folder)
+        imported += 1
         return "\(result.rows) rows, \(result.from) to \(result.to)"
       } catch {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
       }
     }
+    guard imported > 0 else { return ImportReport(lines: reports, imported: 0, total: pdfs.count) }
     await readOnce()
-    return (reports + ["", MergeNote.summary(feed.report), "Settings → Statement Merge lists every match and drop."]).joined(separator: "\n")
+    return ImportReport(lines: reports + ["", MergeNote.summary(feed.report), "Settings → Statement Merge lists every match and drop."],
+                        imported: imported, total: pdfs.count)
   }
 
   /// Reads once the container is known; the first time it is asked for off the main thread.

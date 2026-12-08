@@ -64,3 +64,24 @@ public enum StatementImport {
     return Result(file: file, rows: lines.count - 1, from: from, to: to)
   }
 }
+
+/// What importing some statements gave: a line per PDF, then (when any came in) what the merge did.
+public struct ImportReport: Sendable {
+  public var lines: [String]
+  /// How many of the PDFs came in.
+  public var imported: Int
+  public let total: Int
+
+  public init(lines: [String], imported: Int, total: Int) {
+    self.lines = lines
+    self.imported = imported
+    self.total = total
+  }
+
+  /// The alert's title: never "Imported" when nothing was.
+  public var title: String {
+    imported == total ? "Imported" : imported == 0 ? "Import Failed" : "Imported \(imported) of \(total)"
+  }
+
+  public var text: String { lines.joined(separator: "\n") }
+}

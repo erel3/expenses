@@ -22,6 +22,9 @@ public struct Overview: Sendable {
   public let uncategorized: [Ledger.Shop]
   /// The captured notifications from banks (typed payments left out), newest first.
   public let notifications: [Push]
+  /// The payment each notification made, by the notification's id (a payment keeps its
+  /// notification's id, or lists it among its aliases when a statement row took it in).
+  public let madeFrom: [String: Push]
 
   public init(pushes: [Push], captured: [Push], calendar: Calendar = .current) {
     self.calendar = calendar
@@ -48,6 +51,11 @@ public struct Overview: Sendable {
     ownQuestions = Ledger.ownQuestions(pushes)
     uncategorized = Ledger.uncategorized(pushes)
     notifications = captured.filter { $0.app != "Manual" }
+    var madeFrom: [String: Push] = [:]
+    for push in pushes where push.amount != nil {
+      for id in [push.id].compactMap({ $0 }) + (push.aliases ?? []) where madeFrom[id] == nil { madeFrom[id] = push }
+    }
+    self.madeFrom = madeFrom
   }
 
   public init(_ reading: Reading, calendar: Calendar = .current) {

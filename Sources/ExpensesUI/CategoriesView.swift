@@ -139,15 +139,19 @@ struct CategoryView: View {
       } footer: {
         Text("\(Dates.monthName(month, calendar: calendar)): \(Money.text(Ledger.total(inMonth)))")
       }
-      if name == "other", ModelSuggestion.isAvailable {
+      if name == "other" {
         let open = feed.uncategorized.count
         if open > 0 {
+          // Every shop without a category in one place, ten at a time; with Apple Intelligence
+          // each comes with a suggestion, without it the owner picks.
+          let model = ModelSuggestion.isAvailable
           Section {
-            Button("Suggest Categories…") { suggesting = true }
+            Button(model ? "Suggest Categories…" : "Sort Shops…") { suggesting = true }
               .disabled(!feed.canCorrect)
           } footer: {
-            Text("\(open) shop\(open == 1 ? " has" : "s have") no category. Apple Intelligence suggests one for each, "
-                 + "ten at a time; you check them before they apply.")
+            Text("\(open) shop\(open == 1 ? " has" : "s have") no category. "
+                 + (model ? "Apple Intelligence suggests one for each, ten at a time; you check them before they apply."
+                          : "Give each its category, ten at a time."))
           }
         }
       }
@@ -206,6 +210,8 @@ struct CategoryEditor: View {
   @State private var symbol: String
   @State private var color: String
   @State private var deleting = false
+  /// A shop about to leave this category, waiting for its confirmation.
+  @State private var removing: String?
   @Environment(\.dismiss) private var dismiss
 
   init(category: ExpenseCategory?, feed: Feed) {
@@ -259,13 +265,17 @@ struct CategoryEditor: View {
           Section {
             ForEach(merchants, id: \.self) { merchant in
               HStack {
-                Text(merchant)
-                Spacer()
-                Button(role: .destructive) { feed.apply(.removeMerchantCategory(merchant: merchant)) } label: {
+                Button(role: .destructive) { removing = merchant } label: {
                   Image(systemName: "minus.circle.fill")
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.red)
+                // The shop itself: its payments, its category.
+                NavigationLink {
+                  ShopView(feed: feed, key: merchant, now: .now, calendar: .current)
+                } label: {
+                  Text(merchant)
+                }
               }
             }
           } header: {
@@ -292,6 +302,16 @@ struct CategoryEditor: View {
       }
       .formStyle(.grouped)
       .navigationTitle(category == nil ? "New Category" : "Category")
+      .confirmationDialog("Take \(removing ?? "") out of \(category?.name ?? "this category")?",
+                          isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                          titleVisibility: .visible) {
+        Button("Take Out", role: .destructive) {
+          if let removing { feed.apply(.removeMerchantCategory(merchant: removing)) }
+          removing = nil
+        }
+      } message: {
+        Text("Its payments are left without a category.")
+      }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {

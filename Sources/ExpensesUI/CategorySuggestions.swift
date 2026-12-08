@@ -43,7 +43,9 @@ enum CategorySuggestions {
   static func ask(_ shops: [Ledger.Shop], categories: [String], examples: [(name: String, category: String)] = []) async -> [String: String] {
     #if canImport(FoundationModels)
     guard #available(macOS 26, iOS 26, *), ModelSuggestion.isAvailable, !shops.isEmpty, !categories.isEmpty else { return [:] }
-    let names = Dictionary(uniqueKeysWithValues: shops.enumerated().map { ("shop\($0.offset + 1)", $0.element) })
+    // shop01…shop10: the fields sort as text in the schema, so they must sort the same as the
+    // list the prompt gives (shop10 once came between shop1 and shop2).
+    let names = Dictionary(uniqueKeysWithValues: shops.enumerated().map { (String(format: "shop%02d", $0.offset + 1), $0.element) })
     let schema = DynamicGenerationSchema(name: "Categories", properties: names.keys.sorted().map { property in
       DynamicGenerationSchema.Property(
         name: property,
@@ -58,8 +60,7 @@ enum CategorySuggestions {
       coffee, groceries and food delivery are food; taxis, fuel, parking and transit are transport. \
       Answer \(none) when the name does not tell what the shop sells.
       """)
-    let list = names.keys.sorted { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }
-      .map { "\($0): \(names[$0]!.name)" }.joined(separator: "\n")
+    let list = names.keys.sorted().map { "\($0): \(names[$0]!.name)" }.joined(separator: "\n")
     let known = examples.filter { categories.contains($0.category) }.map { "\($0.name) -> \($0.category)" }.joined(separator: "\n")
     let prompt = "Categories: \(categories.joined(separator: ", "))\n"
       + (known.isEmpty ? "" : "Shops this person already sorted:\n\(known)\n")
@@ -121,13 +122,14 @@ struct CategorySuggestionsView: View {
             }
           }
         } footer: {
-          Text("Apple Intelligence on this device. A checked shop gets its category for every payment, past and future.")
+          Text((ModelSuggestion.isAvailable ? "Apple Intelligence on this device. " : "")
+               + "A checked shop gets its category for every payment, past and future.")
         }
         ForEach(page) { shop in
           Section { row(shop) }
         }
       }
-      .navigationTitle("Suggest Categories")
+      .navigationTitle(ModelSuggestion.isAvailable ? "Suggest Categories" : "Sort Shops")
       #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
       #endif
@@ -174,21 +176,44 @@ struct CategorySuggestionsView: View {
   private var skipped: Set<String> { Set(skippedText.split(separator: "\n").map(String.init)) }
 
   /// Writes the page's chosen categories, remembers the rest as passed over, shows the next page.
+  /// What the owner approved becomes an example for the pages still to be asked.
   private func next(applying chosen: [String: String]) {
     if !chosen.isEmpty { feed.apply(chosen.map { Correction.merchantCategory(merchant: $0.key, value: $0.value) }) }
+    examples += page.compactMap { shop in chosen[shop.key].map { (name: shop.name, category: $0) } }
     let passed = page.map(\.key).filter { chosen[$0] == nil }
     skippedText = skipped.union(passed).subtracting(chosen.keys).sorted().joined(separator: "\n")
     start += page.count
   }
 
-  /// This page's checked shops that have a category.
+  /// This page's checked shops that have a category (and still need one).
   private var chosen: [String: String] {
-    Dictionary(uniqueKeysWithValues: page.compactMap { shop in
-      picks[shop.key].flatMap { unchecked.contains(shop.key) ? nil : (shop.key, $0) }
+    let open = stillOpen
+    return Dictionary(uniqueKeysWithValues: page.compactMap { shop in
+      guard open.contains(shop.key) else { return nil }
+      return picks[shop.key].flatMap { unchecked.contains(shop.key) ? nil : (shop.key, $0) }
     })
   }
 
-  private func row(_ shop: Ledger.Shop) -> some View {
+  /// Shops still without a category now. The sheet's list is made once (so a page never changes
+  /// under the owner), but "every GLOVO" applied on one page also covers "GLOVO ALMATY…" on a
+  /// later one: such a shop shows the category it got instead of a suggestion.
+  private var stillOpen: Set<String> { Set(feed.uncategorized.map(\.key)) }
+
+  @ViewBuilder private func row(_ shop: Ledger.Shop) -> some View {
+    if !stillOpen.contains(shop.key) {
+      HStack {
+        Text(shop.name).fixedSize(horizontal: false, vertical: true)
+        Spacer()
+        let category = feed.history(of: shop.key).first?.shownCategory ?? "other"
+        Label(category.capitalized, systemImage: CategoryStyle(category, look: feed.looks[category]).symbol)
+          .font(.callout).foregroundStyle(.secondary)
+      }
+    } else {
+      suggestionRow(shop)
+    }
+  }
+
+  private func suggestionRow(_ shop: Ledger.Shop) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       NavigationLink {
         ShopView(feed: feed, key: shop.key, now: .now, calendar: .current)
@@ -210,7 +235,9 @@ struct CategorySuggestionsView: View {
           picks[shop.key] = value.isEmpty ? nil : value
           unchecked.remove(shop.key)
         })) {
-          if picks[shop.key] == nil { Text(asked.contains(start) ? "No suggestion" : "Asking…").tag("") }
+          if picks[shop.key] == nil {
+            Text(!ModelSuggestion.isAvailable ? "Category" : asked.contains(start) ? "No suggestion" : "Asking…").tag("")
+          }
           ForEach(CategorySuggestions.choices(feed.categories), id: \.self) { name in
             Label(name.capitalized, systemImage: CategoryStyle(name, look: feed.looks[name]).symbol).tag(name)
           }

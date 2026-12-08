@@ -22,7 +22,7 @@ struct RootView: View {
   let model: PhoneModel
   @Environment(\.scenePhase) private var phase
   @State private var importing = false
-  @State private var imported: String?
+  @State private var imported: ImportReport?
   @State private var settingUp = false
   @State private var notifies = SubscriptionNotifier.enabled
   /// The setup opens by itself once per launch while no notification was saved yet.
@@ -63,10 +63,10 @@ struct RootView: View {
     .onOpenURL { url in
       if url.isFileURL, url.pathExtension.lowercased() == "pdf" { Task { imported = await model.importStatements([url]) } }
     }
-    .alert("Imported", isPresented: Binding(get: { imported != nil }, set: { if !$0 { imported = nil } })) {
+    .alert(imported?.title ?? "Imported", isPresented: Binding(get: { imported != nil }, set: { if !$0 { imported = nil } })) {
       Button("OK") { imported = nil }
     } message: {
-      Text(imported ?? "")
+      Text(imported?.text ?? "")
     }
     .refreshable { await model.refresh() }
     // The Add Expense control asked (Control Center, Lock Screen, Action button).

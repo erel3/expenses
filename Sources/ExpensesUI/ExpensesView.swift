@@ -19,6 +19,10 @@ public struct ExpensesView<Settings: View>: View {
   @State private var query = ""
   /// The subscription whose payments are open.
   @State private var history: Subscription?
+  /// A subscription about to be marked "not a subscription", waiting for its confirmation.
+  @State private var droppingSubscription: Subscription?
+  /// Search shows the 20 shops that spent most until asked for all.
+  @State private var allShops = false
   /// The payment (and scope) a new category is being typed for.
   @State private var naming: Naming?
   @State private var newCategory = ""
@@ -55,6 +59,7 @@ public struct ExpensesView<Settings: View>: View {
             if query.trimmingCharacters(in: .whitespaces).isEmpty { payments } else { searchResults }
           }
             .searchable(text: $query, prompt: "Shops, categories, amounts")
+            .onChange(of: query) { allShops = false }
             .navigationTitle("Payments")
             .toolbar {
               if let add = feed.add {
@@ -68,16 +73,16 @@ public struct ExpensesView<Settings: View>: View {
         }
       }
       Tab("Categories", systemImage: "chart.pie", value: Page.categories) {
-        NavigationStack { CategoriesView(feed: feed, now: now, calendar: calendar) }
+        NavigationStack { CategoriesView(feed: feed, now: now, calendar: calendar).problemBanner(feed) }
       }
       Tab("Subscriptions", systemImage: "repeat", value: Page.subscriptions) {
-        NavigationStack { subscriptionsList.navigationTitle("Subscriptions") }
+        NavigationStack { subscriptionsList.navigationTitle("Subscriptions").problemBanner(feed) }
       }
       // Every captured notification, by app, and what became of it; the count is what no rule took.
       Tab("Notifications", systemImage: "bell", value: Page.notifications) {
-        NavigationStack { NotificationsView(feed: feed, now: now, calendar: calendar) }
+        NavigationStack { NotificationsView(feed: feed, now: now, calendar: calendar).problemBanner(feed) }
       }
-      .badge(NotificationsView.notHandled(feed).count)
+      .badge(feed.notHandled.count)
       Tab("Settings", systemImage: "gearshape", value: Page.settings) {
         NavigationStack {
           Form {
@@ -118,6 +123,14 @@ public struct ExpensesView<Settings: View>: View {
       }
     }
     .environment(\.categoryLooks, feed.looks)
+    #if canImport(UserNotifications)
+    .onAppear {
+      SubscriptionNotifier.open = { key in
+        tab = .subscriptions
+        history = feed.subscriptions.first { $0.key == key }
+      }
+    }
+    #endif
     .onChange(of: feed.wantsAdd, initial: true) { _, wanted in
       guard wanted, feed.add != nil else { return }
       feed.wantsAdd = false
@@ -236,8 +249,8 @@ public struct ExpensesView<Settings: View>: View {
         ContentUnavailableView.search(text: query).listRowSeparator(.hidden)
       }
       if !found.shops.isEmpty {
-        Section("Shops") {
-          ForEach(found.shops.prefix(20)) { shop in
+        Section {
+          ForEach(allShops ? found.shops : Array(found.shops.prefix(20))) { shop in
             NavigationLink {
               ShopView(feed: feed, key: shop.key, now: now, calendar: calendar)
             } label: {
@@ -248,10 +261,15 @@ public struct ExpensesView<Settings: View>: View {
               }
             }
           }
+          if !allShops, found.shops.count > 20 {
+            Button("Show All \(found.shops.count) Shops") { allShops = true }
+          }
+        } header: {
+          Text("Shops")
         }
       }
       if !found.payments.isEmpty {
-        Section("Payments") {
+        Section {
           ForEach(found.payments, id: \.self) { push in
             NavigationLink {
               PaymentView(feed: feed, original: push, now: now, calendar: calendar)
@@ -266,6 +284,10 @@ public struct ExpensesView<Settings: View>: View {
               }
             }
           }
+        } header: {
+          Text("Payments")
+        } footer: {
+          if found.payments.count >= 200 { Text("The newest 200: type more to narrow it down.") }
         }
       }
     }
@@ -276,11 +298,19 @@ public struct ExpensesView<Settings: View>: View {
   /// answered (owner, 2026-12-03), so nothing is lost while it waits.
   private func ownQuestion(_ question: OwnQuestion) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("Is this your own card or account?").font(.headline)
+      let left = feed.ownQuestions.count
+      Text("Is this your own card or account?" + (left > 1 ? " (1 of \(left))" : "")).font(.headline)
       let transfers = question.count == 1 ? "1 transfer" : "\(question.count) transfers"
-      Text("\(question.details): \(transfers), \(Money.text(question.value)). Counted as spending until you answer.")
-        .font(.caption)
-        .foregroundStyle(.secondary)
+      // The transfers themselves, before answering for them.
+      NavigationLink {
+        OwnCardTransfers(feed: feed, question: question, now: now, calendar: calendar)
+      } label: {
+        Text("\(question.details): \(transfers), \(Money.text(question.value)). Counted as spending until you answer.")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.leading)
+      }
+      .buttonStyle(.borderless)
       HStack {
         Button("Mine, not spending") { feed.apply(.own(value: question.key)) }
         Button("Not mine") { feed.apply(.notOwn(value: question.key)) }
@@ -426,13 +456,20 @@ public struct ExpensesView<Settings: View>: View {
         Section("Coming next") { ForEach(active, id: \.key) { subscriptionRow($0) } }
       }
       if !stopped.isEmpty {
-        Section("Stopped? No charge when expected") { ForEach(stopped, id: \.key) { subscriptionRow($0) } }
+        Section {
+          ForEach(stopped, id: \.key) { subscriptionRow($0) }
+        } header: {
+          Text("Stopped? No charge when expected")
+        } footer: {
+          if feed.canCorrect { Text("Cancelled one? Swipe it, or open it: Not a Subscription.") }
+        }
       }
     }
     .listStyle(.inset)
     .sheet(item: $history) { sub in
-      SubscriptionHistory(sub: sub, payments: feed.history(of: sub.key), now: now, calendar: calendar)
+      SubscriptionHistory(feed: feed, sub: sub, payments: feed.history(of: sub.key), now: now, calendar: calendar)
     }
+    .notSubscriptionConfirmation($droppingSubscription, feed: feed)
   }
 
   private func subscriptionRow(_ sub: Subscription) -> some View {
@@ -465,7 +502,12 @@ public struct ExpensesView<Settings: View>: View {
     .opacity(sub.isStopped ? 0.55 : 1)
     .contextMenu {
       if feed.canCorrect {
-        Button("Not a subscription") { feed.apply(.subscription(merchant: sub.key, yes: false)) }
+        Button("Not a Subscription…") { droppingSubscription = sub }
+      }
+    }
+    .swipeActions {
+      if feed.canCorrect {
+        Button("Not a Subscription…", role: .destructive) { droppingSubscription = sub }
       }
     }
   }
@@ -482,6 +524,52 @@ public struct ExpensesView<Settings: View>: View {
       }
     }
     .font(.caption)
+  }
+}
+
+extension View {
+  /// "Not a Subscription", confirmed: a swipe or a stray tap must not end the tracking of a real
+  /// one, and the way back is not on this screen.
+  func notSubscriptionConfirmation(_ sub: Binding<Subscription?>, feed: Feed, done: @escaping () -> Void = {}) -> some View {
+    let name = sub.wrappedValue.map { $0.merchant ?? $0.key } ?? ""
+    return confirmationDialog(
+      "Is \(name) not a subscription?",
+      isPresented: Binding(get: { sub.wrappedValue != nil }, set: { if !$0 { sub.wrappedValue = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button("Not a Subscription", role: .destructive) {
+        if let key = sub.wrappedValue?.key { feed.apply(.subscription(merchant: key, yes: false)) }
+        sub.wrappedValue = nil
+        done()
+      }
+    } message: {
+      Text("It leaves Subscriptions and its reminders stop; its payments stay. To bring it back, open one of its payments: Mark as Subscription.")
+    }
+  }
+}
+
+extension View {
+  /// Why the last read or save failed, on top of a tab other than Payments (whose header says it
+  /// already): a correction that could not be saved never fails silently.
+  func problemBanner(_ feed: Feed) -> some View {
+    safeAreaInset(edge: .top) {
+      if let problem = feed.problem {
+        HStack {
+          Label(problem, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption)
+            .foregroundStyle(.orange)
+          Spacer(minLength: 0)
+          #if os(iOS)
+          if problem.contains("iCloud") {
+            Link("Settings", destination: URL(string: UIApplication.openSettingsURLString)!).font(.caption.bold())
+          }
+          #endif
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+      }
+    }
   }
 }
 
@@ -610,13 +698,24 @@ struct MonthPicker: View {
 /// Every payment of one subscription, newest first, with what it cost in all. An orange arrow
 /// marks a price up or down from the payment before.
 struct SubscriptionHistory: View {
+  let feed: Feed
   let sub: Subscription
   let payments: [Push]
   let now: Date
   let calendar: Calendar
   @Environment(\.dismiss) private var dismiss
+  @State private var dropping: Subscription?
 
   var body: some View {
+    // A stack of its own: each payment opens like everywhere else.
+    NavigationStack { content }
+    .notSubscriptionConfirmation($dropping, feed: feed) { dismiss() }
+    #if os(macOS)
+    .frame(minWidth: 420, idealWidth: 420, minHeight: 480, idealHeight: 480)
+    #endif
+  }
+
+  private var content: some View {
     VStack(spacing: 0) {
       HStack(alignment: .firstTextBaseline) {
         VStack(alignment: .leading, spacing: 2) {
@@ -634,6 +733,9 @@ struct SubscriptionHistory: View {
       List(Array(payments.enumerated()), id: \.element) { index, push in
         // Compared in the currency charged: a dollar price moves in tenge every month.
         let older = index + 1 < payments.count ? payments[index + 1].amount : nil
+        NavigationLink {
+          PaymentView(feed: feed, original: push, now: now, calendar: calendar)
+        } label: {
         HStack {
           Text(push.date.map { $0.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()) } ?? push.time)
             .monospacedDigit()
@@ -646,17 +748,18 @@ struct SubscriptionHistory: View {
             Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           }
         }
+        }
       }
       .listStyle(.inset)
       Divider()
       HStack {
+        if feed.canCorrect {
+          Button("Not a Subscription…", role: .destructive) { dropping = sub }
+        }
         Spacer()
         Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
       }
       .padding(12)
     }
-    #if os(macOS)
-    .frame(minWidth: 420, idealWidth: 420, minHeight: 480, idealHeight: 480)
-    #endif
   }
 }

@@ -7,6 +7,8 @@ struct RulesView: View {
   let app: String
   let feed: Feed
   @State private var editing: Rule?
+  /// Your rule about to be deleted, waiting for its confirmation.
+  @State private var deleting: Rule?
 
   var body: some View {
     let rules = feed.rules.filter { $0.isFor(app: app) }
@@ -15,11 +17,17 @@ struct RulesView: View {
     return List {
       Section {
         ForEach(own) { rule in
-          row(rule)
+          // Yours open for editing (a chevron says so); built-in ones are read only.
+          Button { editing = rule } label: {
+            HStack {
+              row(rule)
+              Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }
             .contentShape(Rectangle())
-            .onTapGesture { editing = rule }
-            .contextMenu { if feed.changeRule != nil { Button("Delete", role: .destructive) { feed.changeRule?(.delete(id: rule.id)) } } }
-            .swipeActions { if feed.changeRule != nil { Button("Delete", role: .destructive) { feed.changeRule?(.delete(id: rule.id)) } } }
+          }
+          .buttonStyle(.plain)
+            .contextMenu { if feed.changeRule != nil { Button("Delete…", role: .destructive) { deleting = rule } } }
+            .swipeActions { if feed.changeRule != nil { Button("Delete…", role: .destructive) { deleting = rule } } }
         }
       } header: {
         Text("Yours")
@@ -31,6 +39,15 @@ struct RulesView: View {
       }
     }
     .navigationTitle("\(NotificationsView.name(app)) Rules")
+    .confirmationDialog("Delete this rule?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                        titleVisibility: .visible) {
+      Button("Delete Rule", role: .destructive) {
+        if let id = deleting?.id { feed.changeRule?(.delete(id: id)) }
+        deleting = nil
+      }
+    } message: {
+      Text("The notifications it read go back to the built-in rules, or to Not handled.")
+    }
     .toolbar {
       if feed.changeRule != nil {
         ToolbarItem(placement: .primaryAction) {

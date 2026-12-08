@@ -182,6 +182,26 @@ public enum SubscriptionNotifier {
   /// The list the last read found: what turning notifications on schedules at once.
   private static var latest: [Subscription] = []
   private static let presenter = Presenter()
+  /// A tapped notification's subscription key, until the window asks for it (a tap may launch
+  /// the app before any window is there).
+  private static var tapped: String?
+  /// Set by the window: opens a subscription's payments.
+  public static var open: ((String) -> Void)? {
+    didSet { if let open, let key = tapped { tapped = nil; open(key) } }
+  }
+
+  /// Takes taps on the notifications from launch on (a tap that launched the app comes before
+  /// any read); the apps call it at start.
+  public static func listen() {
+    UNUserNotificationCenter.current().delegate = presenter
+  }
+
+  /// "price:<key>" and the like: the subscription a notification is about.
+  static func opened(_ identifier: String) {
+    guard let colon = identifier.firstIndex(of: ":") else { return }
+    let key = String(identifier[identifier.index(after: colon)...])
+    if let open { open(key) } else { tapped = key }
+  }
   /// Updates run one after another: reads overlap (file change, timer, wake, Log Payment),
   /// and two at once would both post the same alert or leave an older list's reminders behind.
   private static var queue: Task<Void, Never>?
@@ -242,6 +262,12 @@ public enum SubscriptionNotifier {
   private final class Presenter: NSObject, UNUserNotificationCenterDelegate, Sendable {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
       async -> UNNotificationPresentationOptions { [.banner, .sound] }
+
+    /// A tap opens the subscription it is about.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+      let identifier = response.notification.request.identifier
+      await MainActor.run { SubscriptionNotifier.opened(identifier) }
+    }
   }
 }
 #endif

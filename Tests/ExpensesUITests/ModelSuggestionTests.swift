@@ -47,6 +47,25 @@ final class ModelSuggestionTests: XCTestCase {
     XCTAssertNotEqual(picks["SMALL SUPERMARKET ALMATY KZ"], "transport")
   }
 
+  /// A full page (10 shops): every shop gets its own category, not its neighbour's. The schema's
+  /// fields once sorted as text (shop1, shop10, shop2…) while the prompt listed shop1…shop10, and
+  /// the model answered field by field: wrong picks from the second page of a sheet on.
+  func testAFullPageGetsEachShopsOwnCategory() async throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["EXPENSES_MODEL_TEST"] == "1" && ModelSuggestion.isAvailable)
+    let expected = [
+      ("COFFEE BOOM ALMATY KZ", "food"), ("YANDEX GO TAXI ALMATY KZ", "transport"), ("BURGER KING ALMATY KZ", "food"),
+      ("SHELL AZS 12 ALMATY KZ", "transport"), ("PIZZA HUT ALMATY KZ", "food"), ("CITY PARKING ALMATY KZ", "transport"),
+      ("STARBUCKS ALMATY KZ", "food"), ("HELIOS FUEL STATION ALMATY KZ", "transport"), ("KFC ALMATY KZ", "food"),
+      ("NETFLIX.COM", "subscriptions")
+    ]
+    let picks = await CategorySuggestions.ask(
+      expected.map { Ledger.Shop(key: $0.0, name: $0.0, count: 1, total: 1000) },
+      categories: CategorySuggestions.choices(["food", "transport", "subscriptions", "shopping", "other"]),
+      examples: [("MAGNUM CASH&CARRY", "food"), ("INDRIVE", "transport"), ("SPOTIFY", "subscriptions"), ("ZARA ALMATY KZ", "shopping")])
+    let wrong = expected.filter { picks[$0.0] != $0.1 }.map { "\($0.0): \(picks[$0.0] ?? "none")" }
+    XCTAssertLessThanOrEqual(wrong.count, 1, wrong.joined(separator: ", "))
+  }
+
   func testSkippedShopsComeLast() {
     let shops = ["A", "B", "C", "D"].map { Ledger.Shop(key: $0, name: $0, count: 1, total: 1) }
     XCTAssertEqual(CategorySuggestions.order(shops, skipped: ["A", "C"]).map(\.key), ["B", "D", "A", "C"])

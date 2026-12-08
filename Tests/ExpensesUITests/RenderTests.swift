@@ -220,7 +220,7 @@ final class RenderTests: XCTestCase {
       push.recurring = "MUSIC PLUS"
       return push
     }
-    try renderWindow(SubscriptionHistory(sub: subscribed.subscriptions[0], payments: Ledger.history(charges, of: "MUSIC PLUS"),
+    try renderWindow(SubscriptionHistory(feed: subscribed, sub: subscribed.subscriptions[0], payments: Ledger.history(charges, of: "MUSIC PLUS"),
                                          now: Self.now, calendar: Self.calendar), name: "subscription-history")
     try renderWindow(AddExpenseView(categories: ["food", "transport"]) { _ in }, name: "add-expense")
     let saved = Self.payment("2026-11-25T09:30:00+05:00", "WOLT.COM", "food", 3200)

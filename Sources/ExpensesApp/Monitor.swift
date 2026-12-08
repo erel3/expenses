@@ -30,6 +30,7 @@ final class Monitor {
   private var reads = 0
 
   init() {
+    SubscriptionNotifier.listen()
     // The last reading at once; the first read replaces it.
     if let kept = try? store?.launch() { feed.show(kept) }
     showKeptHistory()
@@ -100,18 +101,22 @@ final class Monitor {
 
   /// Bank statements (PDF) into the Expenses folder, then read again. One line per file.
   /// Then reads, and adds what the merge did.
-  func importStatements(_ pdfs: [URL]) async -> [String] {
-    guard let folder else { return ["iCloud Drive is off for Expenses"] }
+  func importStatements(_ pdfs: [URL]) async -> ImportReport {
+    guard let folder else { return ImportReport(lines: ["iCloud Drive is off for Expenses"], imported: 0, total: pdfs.count) }
+    var imported = 0
     let reports = pdfs.map { pdf in
       do {
         let result = try StatementImport.run(pdf, into: folder)
+        imported += 1
         return "\(pdf.lastPathComponent): \(result.rows) rows, \(result.from) to \(result.to)"
       } catch {
         return "\(pdf.lastPathComponent): \(error.localizedDescription)"
       }
     }
+    guard imported > 0 else { return ImportReport(lines: reports, imported: 0, total: pdfs.count) }
     await readNow()
-    return reports + ["", MergeNote.summary(feed.report)]
+    return ImportReport(lines: reports + ["", MergeNote.summary(feed.report), "Settings → Statement Merge lists every match and drop."],
+                        imported: imported, total: pdfs.count)
   }
 
   /// Reads in the background (the Reader, off the main thread); the window keeps what it shows

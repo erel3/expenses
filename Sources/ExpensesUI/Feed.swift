@@ -8,6 +8,7 @@ public final class Feed {
   public var pushes: [Push] {
     didSet {
       overviewCache = nil
+      notHandledCache = nil
       searchIndex = nil
     }
   }
@@ -30,10 +31,16 @@ public final class Feed {
   public var subscriptions: [Subscription] = []
   /// Every push as captured, newest first (the parser's `captured`): the Notifications tab.
   public var captured: [Push] = [] {
-    didSet { overviewCache = nil }
+    didSet {
+      overviewCache = nil
+      notHandledCache = nil
+    }
   }
   /// What became of each captured notification, by id: worked out once per read.
-  public var uses: [String: Ledger.Use] = [:]
+  public var uses: [String: Ledger.Use] = [:] {
+    didSet { notHandledCache = nil }
+  }
+  @ObservationIgnored private var notHandledCache: [Push]?
   /// A read is running (the first one at launch shows a loader while nothing is cached).
   public var isReading = false
   /// Saves corrections (the app appends them to its edits file and reads again, once); nil: read only.
@@ -91,6 +98,16 @@ public final class Feed {
   /// A shop's counted payments, newest first (`Ledger.history`).
   public func history(of key: String) -> [Push] { overview().shops[key] ?? [] }
   public var ownQuestions: [OwnQuestion] { overview().ownQuestions }
+  /// What no rule took and nobody looked at, newest first: the Notifications badge and the
+  /// tab's first section. Kept until the notifications or what became of them change.
+  public var notHandled: [Push] {
+    if let notHandledCache { return notHandledCache }
+    let open = notifications.filter { push in push.id.flatMap { uses[$0] } == .unused }
+    notHandledCache = open
+    return open
+  }
+  /// The payment a notification made, if any.
+  public func payment(madeFrom id: String) -> Push? { overview().madeFrom[id] }
   public var uncategorized: [Ledger.Shop] { overview().uncategorized }
   /// The captured bank notifications, newest first (typed payments left out).
   public var notifications: [Push] { overview().notifications }
@@ -158,6 +175,7 @@ public final class Feed {
     categoryList = reading.categories
     uses = reading.uses
     overviewCache = overview
+    notHandledCache = nil
     // The search index off the main thread, ready before the first keystroke as a rule (a query
     // typed sooner makes it there).
     let pushes = reading.pushes
