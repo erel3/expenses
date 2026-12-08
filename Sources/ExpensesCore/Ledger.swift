@@ -123,8 +123,7 @@ public enum Ledger {
     return out
   }
 
-  /// Every counted payment of a subscription (`recurring` = its key), newest first.
-  /// A shop whose payments have no category: what "every <shop>" would name (`recurring`).
+  /// A shop: payments grouped by what "every <shop>" would name (`recurring`).: what "every <shop>" would name (`recurring`).
   public struct Shop: Equatable, Sendable, Identifiable {
     public let key: String
     /// As the newest payment prints it.
@@ -141,19 +140,44 @@ public enum Ledger {
     }
   }
 
-  /// Shops with payments that count and have no category, most spent first (Settings → Categories
-  /// → Suggest Categories). Transfers, refunds-only shops and greyed rows are no shops.
-  public static func uncategorized(_ pushes: [Push]) -> [Shop] {
-    let open = payments(pushes).filter { $0.kind == nil && ($0.category ?? "").isEmpty && !($0.recurring ?? "").isEmpty }
-    return Dictionary(grouping: open) { $0.recurring! }
+  /// The shops of `payments` (those with a `recurring` key; transfers and greyed rows have none),
+  /// most spent first.
+  public static func shops(_ payments: [Push]) -> [Shop] {
+    Dictionary(grouping: payments.filter { $0.kind == nil && !($0.recurring ?? "").isEmpty }) { $0.recurring! }
       .map { key, list in
-        let newest = newestFirst(list).first
-        return Shop(key: key, name: newest?.merchant ?? key, count: list.count, total: list.reduce(0) { $0 + ($1.value ?? 0) })
+        Shop(key: key, name: newestFirst(list).first?.merchant ?? key, count: list.count, total: total(list))
       }
-      .filter { $0.total > 0 }
       .sorted { ($0.total, $0.key) > ($1.total, $1.key) }
   }
 
+  /// Shops with payments that count and have no category, most spent first (Suggest Categories).
+  /// Refunds-only shops are left out.
+  public static func uncategorized(_ pushes: [Push]) -> [Shop] {
+    shops(payments(pushes).filter { ($0.category ?? "").isEmpty }).filter { $0.total > 0 }
+  }
+
+  /// Search over every month: shops whose name or key holds `text`, most spent first, and payments
+  /// whose shop, title or category holds it (or whose amount is the number typed), newest first.
+  public static func search(_ pushes: [Push], _ text: String, limit: Int = 200) -> (shops: [Shop], payments: [Push]) {
+    let query = text.trimmingCharacters(in: .whitespaces).lowercased()
+    guard !query.isEmpty else { return ([], []) }
+    let all = payments(pushes)
+    let digits = query.filter { !$0.isWhitespace }
+    let number = Double(digits.replacingOccurrences(of: ",", with: "."))
+    let found = all.filter { push in
+      [push.merchant, push.title, push.shownCategory].contains { ($0 ?? "").lowercased().contains(query) }
+        || number.map { abs(($0) - abs(push.amount ?? .nan)) < 0.005 || abs($0 - abs(push.value ?? .nan)) < 0.5 } ?? false
+    }
+    let shops = shops(all).filter { $0.name.lowercased().contains(query) || $0.key.lowercased().contains(query) }
+    return (shops, Array(newestFirst(found).prefix(limit)))
+  }
+
+  /// What was spent each month.
+  public static func byMonth(_ payments: [Push], calendar: Calendar = .current) -> [Month: Double] {
+    Dictionary(grouping: payments.filter { $0.date != nil }) { Month($0.date!, calendar: calendar) }.mapValues(total)
+  }
+
+  /// Every counted payment of a subscription (`recurring` = its key), newest first.
   public static func history(_ pushes: [Push], of key: String) -> [Push] {
     newestFirst(payments(pushes).filter { $0.recurring == key && $0.kind == nil })
   }

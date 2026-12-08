@@ -10,6 +10,18 @@ public enum Money {
   /// and by the widget from its snapshot, before anything is drawn.
   nonisolated(unsafe) public static var code = Currency.tenge
 
+  /// "This month: 245 000 ₸. Food 80 000 ₸, Transport 30 000 ₸, Shopping 25 000 ₸." or
+  /// "Food this month: 80 000 ₸, 23 payments." What Siri says (Spending This Month).
+  public static func spending(_ month: [Push], category: String?, base: String) -> String {
+    if let category, !category.isEmpty {
+      let name = category.lowercased()
+      let mine = month.filter { $0.shownCategory == name }
+      return "\(name.capitalized) this month: \(Money.text(Ledger.total(mine), code: base)), \(mine.count) payment\(mine.count == 1 ? "" : "s")."
+    }
+    let top = Ledger.byCategory(month).prefix(3).map { "\($0.category.capitalized) \(Money.text($0.value, code: base))" }
+    return "This month: \(Money.text(Ledger.total(month), code: base))." + (top.isEmpty ? "" : " \(top.joined(separator: ", ")).")
+  }
+
   /// Whole units (kopecks only add noise to a total), cents under 100 of a currency that has them
   /// worth counting: $4.50 is not $5. `code` nil: the base; "KZT" for amounts parse.js gave in tenge.
   public static func text(_ value: Double, code: String? = nil) -> String {

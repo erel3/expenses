@@ -69,6 +69,14 @@ final class RenderTests: XCTestCase {
     XCTAssertEqual(Money.compact(900), "900")
   }
 
+  func testSiriSaysTheMonthAndItsBiggestCategories() {
+    let month = [Self.payment("2026-11-02T12:00:00+05:00", "A", "food", 3000), Self.payment("2026-11-03T12:00:00+05:00", "B", "transport", 1000),
+                 Self.payment("2026-11-04T12:00:00+05:00", "C", "food", 500)]
+    XCTAssertEqual(Money.spending(month, category: nil, base: "KZT"), "This month: 4 500 ₸. Food 3 500 ₸, Transport 1 000 ₸.")
+    XCTAssertEqual(Money.spending(month, category: "Food", base: "KZT"), "Food this month: 3 500 ₸, 2 payments.")
+    XCTAssertEqual(Money.spending([], category: nil, base: "KZT"), "This month: 0 ₸.")
+  }
+
   func testMoneyReadsLikeTheBanks() {
     XCTAssertEqual(Money.text(243_492.4), "243 492 ₸")
     XCTAssertEqual(Money.text(-204.5), "−205 ₸")  // rounds half away from zero
@@ -252,6 +260,14 @@ final class RenderTests: XCTestCase {
                      name: "payment")
     try renderWindow(NavigationStack { ShopView(feed: shopFeed, key: visits[0].recurring!, now: Self.now, calendar: Self.calendar) },
                      name: "shop")
+    try renderWindow(ExpensesView(feed: shopFeed, now: Self.now, calendar: Self.calendar, tab: .categories) { EmptyView() },
+                     name: "window-categories")
+    try renderWindow(NavigationStack {
+      CategoryView(feed: shopFeed, name: "food", month: Month(Self.now, calendar: Self.calendar), now: Self.now, calendar: Self.calendar)
+    }, name: "category")
+    XCTAssertEqual(CategoriesView.change(1200, before: 1000), "+20% vs month before")
+    XCTAssertEqual(CategoriesView.change(800, before: 1000), "−20% vs month before")
+    XCTAssertNil(CategoriesView.change(800, before: nil))
   }
 
   /// Sample mode: a full app from made-up notifications, changes in memory only, the real

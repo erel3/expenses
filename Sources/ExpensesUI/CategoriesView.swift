@@ -1,27 +1,45 @@
+import Charts
 import ExpensesCore
 import SwiftUI
 
-/// Settings → Categories: every category with its look, payments and this month's sum; drag to
-/// order (the pickers follow), add one, tap to change it. Every change is a correction line, like
-/// a payment's category, so it reaches the other device and changes nothing written before.
+/// The Categories tab: what each category took in a month, against the month before; drag to
+/// order (the pickers follow), add one. A category opens its screen: twelve months, its shops,
+/// its editor. Every change is a correction line, like a payment's category, so it reaches the
+/// other device and changes nothing written before.
 struct CategoriesView: View {
   let feed: Feed
   let now: Date
   let calendar: Calendar
-  @State private var editing: ExpenseCategory?
+  @State private var month: Month
   @State private var adding = false
-  @State private var suggesting = false
+
+  init(feed: Feed, now: Date, calendar: Calendar) {
+    self.feed = feed
+    self.now = now
+    self.calendar = calendar
+    _month = State(initialValue: Month(now, calendar: calendar))
+  }
 
   var body: some View {
     let payments = Ledger.payments(feed.pushes)
-    let all = Dictionary(grouping: payments, by: \.shownCategory)
-    let month = Month(now, calendar: calendar)
+    let shown = Ledger.inMonth(payments, month, calendar: calendar)
+    let totals = Dictionary(uniqueKeysWithValues: Ledger.byCategory(shown).map { ($0.category, $0) })
+    let before = Dictionary(uniqueKeysWithValues: Ledger.byCategory(Ledger.inMonth(payments, month.previous, calendar: calendar))
+      .map { ($0.category, $0.value) })
+    let all = Ledger.total(shown)
     let named = feed.categoryList.filter { $0.name != "other" }
     List {
       Section {
+        HStack(alignment: .firstTextBaseline) {
+          MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
+          Spacer()
+          Text(Money.text(all)).font(.title.bold().monospacedDigit())
+        }
+        .listRowSeparator(.hidden)
+      }
+      Section {
         ForEach(named) { category in
-          Button { editing = category } label: { row(category, all[category.name] ?? [], month) }
-            .buttonStyle(.plain)
+          link(category.name, totals[category.name], before[category.name], all)
         }
         .onMove { from, to in
           var names = named.map(\.name)
@@ -29,18 +47,9 @@ struct CategoriesView: View {
           feed.apply(.orderCategories(names))
         }
       } footer: {
-        Text("Drag to change the order: the pickers follow it. Payments with no category are Other.")
+        Text("Drag to reorder; the pickers follow. No category: Other.")
       }
-      Section { row(ExpenseCategory(name: "other"), all["other"] ?? [], month) }
-      // Apple Intelligence only: no suggestions where the model is not there.
-      if ModelSuggestion.isAvailable, !(all["other"] ?? []).isEmpty {
-        Section {
-          Button("Suggest Categories…") { suggesting = true }
-            .disabled(!feed.canCorrect)
-        } footer: {
-          Text("Apple Intelligence suggests a category for each shop without one; you check them before they apply.")
-        }
-      }
+      Section { link("other", totals["other"], before["other"], all) }
     }
     .navigationTitle("Categories")
     .environment(\.categoryLooks, feed.looks)
@@ -53,25 +62,140 @@ struct CategoriesView: View {
           .disabled(!feed.canCorrect)
       }
     }
-    .sheet(item: $editing) { CategoryEditor(category: $0, feed: feed) }
     .sheet(isPresented: $adding) { CategoryEditor(category: nil, feed: feed) }
-    .sheet(isPresented: $suggesting) { CategorySuggestionsView(feed: feed) }
   }
 
-  private func row(_ category: ExpenseCategory, _ payments: [Push], _ month: Month) -> some View {
-    let thisMonth = payments.filter { $0.date.map { Month($0, calendar: calendar) == month } ?? false }
-    return HStack(spacing: 10) {
-      CategoryIcon(category: category.name)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(category.name.capitalized)
-        let rules = category.merchants.map { " · \($0.count) merchant rule\($0.count == 1 ? "" : "s")" } ?? ""
-        Text("\(payments.count) payment\(payments.count == 1 ? "" : "s")\(rules)")
+  /// One category's month: its sum, its share of the month, and how it moved from the month before.
+  private func link(_ name: String, _ total: CategoryTotal?, _ before: Double?, _ all: Double) -> some View {
+    let value = total?.value ?? 0
+    let style = CategoryStyle(name, look: feed.looks[name])
+    return NavigationLink {
+      CategoryView(feed: feed, name: name, month: month, now: now, calendar: calendar)
+    } label: {
+      HStack(spacing: 10) {
+        CategoryIcon(category: name)
+        VStack(alignment: .leading, spacing: 4) {
+          HStack(alignment: .firstTextBaseline) {
+            Text(name.capitalized)
+            Spacer()
+            Text(Money.text(value)).monospacedDigit()
+          }
+          HStack(alignment: .firstTextBaseline) {
+            let count = total?.count ?? 0
+            Text("\(count) payment\(count == 1 ? "" : "s")")
+            Spacer()
+            if let change = CategoriesView.change(value, before: before) { Text(change) }
+          }
           .font(.caption).foregroundStyle(.secondary)
+          // Its share of the month, in its colour (a ProgressView's tint is ignored on the Mac).
+          let share = all > 0 ? max(0, min(1, value / all)) : 0
+          Capsule().fill(Color.secondary.opacity(0.15)).frame(height: 4)
+            .overlay(alignment: .leading) {
+              GeometryReader { size in Capsule().fill(style.color).frame(width: size.size.width * share) }
+            }
+        }
       }
-      Spacer()
-      Text(Money.text(Ledger.total(thisMonth))).monospacedDigit().foregroundStyle(.secondary)
+      .padding(.vertical, 2)
     }
-    .contentShape(Rectangle())
+  }
+
+  /// "+12% vs last month", nil when the month before had nothing to compare with.
+  static func change(_ value: Double, before: Double?) -> String? {
+    guard let before, before > 0 else { return nil }
+    let percent = Int(((value - before) / before * 100).rounded())
+    return percent == 0 ? "same as month before" : "\(percent > 0 ? "+" : "−")\(abs(percent))% vs month before"
+  }
+}
+
+/// One category: twelve months up to the one picked, the month's shops (each opens its
+/// payments), the payments with no shop (transfers, typed ones), its editor. Other also offers
+/// Suggest Categories where Apple Intelligence is.
+struct CategoryView: View {
+  let feed: Feed
+  let name: String
+  let month: Month
+  let now: Date
+  let calendar: Calendar
+  @State private var editing: ExpenseCategory?
+  @State private var suggesting = false
+
+  var body: some View {
+    let mine = Ledger.payments(feed.pushes).filter { $0.shownCategory == name }
+    let byMonth = Ledger.byMonth(mine, calendar: calendar)
+    let year = (0..<12).reversed().map { back in (0..<back).reduce(month) { m, _ in m.previous } }
+    let inMonth = Ledger.inMonth(mine, month, calendar: calendar)
+    let shops = Ledger.shops(inMonth)
+    let loose = Ledger.newestFirst(inMonth.filter { $0.kind != nil || ($0.recurring ?? "").isEmpty })
+    let style = CategoryStyle(name, look: feed.looks[name])
+    List {
+      Section {
+        Chart(year, id: \.self) { item in
+          BarMark(x: .value("Month", item.start(calendar: calendar), unit: .month), y: .value("Spent", byMonth[item] ?? 0))
+            .foregroundStyle(item == month ? style.color : style.color.opacity(0.35))
+        }
+        .chartXAxis {
+          AxisMarks(values: .stride(by: .month, count: 2)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated)) }
+        }
+        .frame(height: 160)
+        .padding(.vertical, 4)
+      } footer: {
+        Text("\(Dates.monthName(month, calendar: calendar)): \(Money.text(Ledger.total(inMonth)))")
+      }
+      if name == "other", ModelSuggestion.isAvailable {
+        let open = Ledger.uncategorized(feed.pushes).count
+        if open > 0 {
+          Section {
+            Button("Suggest Categories…") { suggesting = true }
+              .disabled(!feed.canCorrect)
+          } footer: {
+            Text("\(open) shop\(open == 1 ? " has" : "s have") no category. Apple Intelligence suggests one for each, "
+                 + "ten at a time; you check them before they apply.")
+          }
+        }
+      }
+      Section("Shops") {
+        if shops.isEmpty, loose.isEmpty { Text("Nothing in \(Dates.monthName(month, calendar: calendar))").foregroundStyle(.secondary) }
+        ForEach(shops) { shop in
+          NavigationLink {
+            ShopView(feed: feed, key: shop.key, now: now, calendar: calendar)
+          } label: {
+            HStack {
+              Text(shop.name)
+              Spacer()
+              VStack(alignment: .trailing, spacing: 2) {
+                Text(Money.text(shop.total)).monospacedDigit()
+                Text("\(shop.count) payment\(shop.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+              }
+            }
+          }
+        }
+      }
+      if !loose.isEmpty {
+        Section("Other payments") {
+          ForEach(loose, id: \.self) { push in
+            NavigationLink {
+              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
+            } label: {
+              HStack {
+                Text(push.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? push.title)
+                Spacer()
+                Text(Money.text(push.value ?? 0)).monospacedDigit()
+              }
+            }
+          }
+        }
+      }
+    }
+    .navigationTitle(name.capitalized)
+    .toolbar {
+      if name != "other", feed.canCorrect {
+        ToolbarItem(placement: .primaryAction) {
+          Button("Edit") { editing = feed.categoryList.first { $0.name == name } ?? ExpenseCategory(name: name) }
+        }
+      }
+    }
+    .sheet(item: $editing) { CategoryEditor(category: $0, feed: feed) }
+    .sheet(isPresented: $suggesting) { CategorySuggestionsView(feed: feed) }
   }
 }
 

@@ -150,6 +150,8 @@ public struct ExpensesView<Settings: View>: View {
   @State private var adding = false
   @State private var tab: Page
   @State private var showHidden = false
+  /// Search over every month: shops and payments (the Payments tab's search field).
+  @State private var query = ""
   /// The subscription whose payments are open.
   @State private var history: Subscription?
   /// The payment (and scope) a new category is being typed for.
@@ -165,7 +167,7 @@ public struct ExpensesView<Settings: View>: View {
     let everyPayment: Bool
   }
 
-  enum Page { case payments, subscriptions, notifications, settings }
+  enum Page { case payments, categories, subscriptions, notifications, settings }
 
   public init(feed: Feed, now: Date = .now, calendar: Calendar = .current, @ViewBuilder settings: () -> Settings) {
     self.init(feed: feed, now: now, calendar: calendar, tab: .payments, settings: settings)
@@ -184,7 +186,10 @@ public struct ExpensesView<Settings: View>: View {
     TabView(selection: $tab) {
       Tab("Payments", systemImage: "creditcard", value: Page.payments) {
         NavigationStack {
-          payments
+          Group {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty { payments } else { searchResults }
+          }
+            .searchable(text: $query, prompt: "Shops, categories, amounts")
             .navigationTitle("Payments")
             .toolbar {
               if let add = feed.add {
@@ -196,6 +201,9 @@ public struct ExpensesView<Settings: View>: View {
               }
             }
         }
+      }
+      Tab("Categories", systemImage: "chart.pie", value: Page.categories) {
+        NavigationStack { CategoriesView(feed: feed, now: now, calendar: calendar) }
       }
       Tab("Subscriptions", systemImage: "repeat", value: Page.subscriptions) {
         NavigationStack { subscriptionsList.navigationTitle("Subscriptions") }
@@ -212,13 +220,6 @@ public struct ExpensesView<Settings: View>: View {
             settings
             CurrencySection(feed: feed)
             SampleSection(feed: feed)
-            Section {
-              NavigationLink {
-                CategoriesView(feed: feed, now: now, calendar: calendar)
-              } label: {
-                LabeledContent("Categories", value: "\(feed.categoryList.count)")
-              }
-            }
             StatementSupportSection()
             if !feed.deleted.isEmpty {
               Section {
@@ -359,6 +360,51 @@ public struct ExpensesView<Settings: View>: View {
     } message: {
       Text(fixing.map { "\(merchantName($0)): \(Money.text($0.value ?? 0)) now" } ?? "")
     }
+  }
+
+  /// What the search field found in every month: shops first (each opens its payments), then
+  /// payments newest first with their day.
+  private var searchResults: some View {
+    let found = Ledger.search(feed.pushes, query)
+    return List {
+      if found.shops.isEmpty, found.payments.isEmpty {
+        ContentUnavailableView.search(text: query).listRowSeparator(.hidden)
+      }
+      if !found.shops.isEmpty {
+        Section("Shops") {
+          ForEach(found.shops.prefix(20)) { shop in
+            NavigationLink {
+              ShopView(feed: feed, key: shop.key, now: now, calendar: calendar)
+            } label: {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(shop.name)
+                Text("\(shop.count) payment\(shop.count == 1 ? "" : "s") · \(Money.text(shop.total))")
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+            }
+          }
+        }
+      }
+      if !found.payments.isEmpty {
+        Section("Payments") {
+          ForEach(found.payments, id: \.self) { push in
+            NavigationLink {
+              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
+            } label: {
+              VStack(alignment: .leading, spacing: 2) {
+                row(push)
+                if let date = push.date {
+                  // Any year: the day with its year.
+                  Text(date.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()))
+                    .font(.caption2).foregroundStyle(.secondary)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    .listStyle(.inset)
   }
 
   /// "Is this your own card?" for transfers to a card or another bank: counted as spending until

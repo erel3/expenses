@@ -27,6 +27,27 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(shops.last.map { [$0.count, Int($0.total)] }, [2, 3200])
   }
 
+  func testSearchFindsShopsAndPaymentsInEveryMonth() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let kaspi = { (time: String, body: String) in
+      #"{"time":"\#(time)T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"\#(body)\nДоступно: 1 ₸"}"#
+    }
+    let lines = [
+      kaspi("2026-10-11", "Покупка: 1 500 ₸\\nCOFFEE BOOM"), kaspi("2026-11-12", "Покупка: 1 700 ₸\\nCOFFEE BOOM"),
+      kaspi("2026-11-13", "Покупка: 9 000 ₸\\nBIG SHOP"), kaspi("2026-11-14", "Покупка: 800 ₸\\nTAXI ONE"),
+    ]
+    let edits = #"{"time":"2026-11-01T00:00:00+05:00","edit":"category","merchant":"TAXI ONE","value":"transport"}"#
+    let pushes = try parser.reparse(lines.joined(separator: "\n"), edits: edits)
+    let coffee = Ledger.search(pushes, " Coffee ")
+    XCTAssertEqual(coffee.shops.map { [$0.key, String($0.count)] }, [["COFFEE BOOM", "2"]], "both months")
+    XCTAssertEqual(coffee.payments.map(\.value), [1700, 1500], "newest first")
+    XCTAssertEqual(Ledger.search(pushes, "transport").payments.map(\.merchant), ["TAXI ONE"], "by category")
+    XCTAssertEqual(Ledger.search(pushes, "9 000").payments.map(\.merchant), ["BIG SHOP"], "by amount")
+    XCTAssertTrue(Ledger.search(pushes, "  ").payments.isEmpty)
+    XCTAssertEqual(Ledger.byMonth(Ledger.payments(pushes), calendar: calendar),
+                   [Month(year: 2026, month: 10): 1500, Month(year: 2026, month: 11): 11500])
+  }
+
   func testMonthTotalCountsRefundsAndForeignInTenge() throws {
     let november = Ledger.inMonth(try payments(), Month(year: 2026, month: 11), calendar: calendar)
     XCTAssertEqual(november.count, 6)
