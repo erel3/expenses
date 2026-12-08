@@ -102,7 +102,8 @@ final class StatementImportTests: XCTestCase {
     XCTAssertTrue(lines[0].contains(#""statement":"freedom-super""#))
     XCTAssertTrue(rows.allSatisfy { $0["account"] as? String == "freedom-super" })
     let push = { (card: String) in
-      #"{"time":"2026-12-07T10:00:00+05:00","app":"Freedom","title":"Списана сумма за заказ Shop","subtitle":"","body":"-1 250 ₸\nДоступно 1 ₸\nСписано с \#(card) **0000"}"#
+      #"{"time":"2026-12-07T10:00:00+05:00","app":"Freedom","title":"Списана сумма за заказ Shop","subtitle":"","#
+        + #""body":"-1 250 ₸\nДоступно 1 ₸\nСписано с \#(card) **0000"}"#
     }
     let both = Parser().reparse((lines + [push("Super Card"), push("Deposit Card")]).joined(separator: "\n"))
     XCTAssertEqual(both.compactMap(\.value).sorted(), [50, 1250, 1250])
