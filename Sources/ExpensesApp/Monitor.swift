@@ -22,6 +22,8 @@ final class Monitor {
   /// launch waits for its read).
   private let store = try? LocalStore()
   private var saving: Task<Void, Never>?
+  /// A read was shown: the kept history loading behind the launch is not wanted any more.
+  private var readShown = false
   private var presenter: Presenter?
   private var timer: Timer?
   private var lastSnapshot: Snapshot?
@@ -30,6 +32,7 @@ final class Monitor {
   init() {
     // The last reading at once; the first read replaces it.
     if let kept = try? store?.launch() { feed.show(kept) }
+    showKeptHistory()
   }
 
   /// The container is asked for off the main thread: the first time, iCloud may take a while.
@@ -143,6 +146,7 @@ final class Monitor {
     if let reading = outcome.reading {
       // What the screens look up, made here off the main thread (seconds' worth at 20 years).
       let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value
+      readShown = true
       feed.show(reading, overview: overview)
       feed.teacher = Teacher(loaded: outcome.loaded)
       keep(reading)
@@ -152,6 +156,20 @@ final class Monitor {
     feed.problem = nil
     handToWidget(feed.pushes)  // also the heartbeat when nothing changed
     notify()
+  }
+
+  /// Launch shows two months at once; the rest of the kept history follows from the store
+  /// (seconds at 20 years, well before the read has gone through every file), unless the read
+  /// is already there.
+  private func showKeptHistory() {
+    guard let store else { return }
+    Task {
+      let kept = await Task.detached(priority: .userInitiated) { () -> (Reading, Overview)? in
+        guard let reading = try? store.launch(since: .distantPast) else { return nil }
+        return (reading, Overview(reading))
+      }.value
+      if let (reading, overview) = kept, !readShown { feed.show(reading, overview: overview) }
+    }
   }
 
   /// Saved off the main thread (seconds at 20 years), one after another: an older reading never

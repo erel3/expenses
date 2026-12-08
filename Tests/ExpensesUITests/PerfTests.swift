@@ -55,5 +55,7 @@ final class PerfTests: XCTestCase {
     let month = Calendar.current.date(byAdding: .month, value: -2, to: newest) ?? newest
     let launched = try await time("store launch, 2 months") { try store.launch(since: month) }
     print("PERF launch pushes \(launched?.pushes.count ?? 0)")
+    let whole = try await time("store launch, everything") { try store.launch(since: .distantPast) }
+    XCTAssertEqual(whole?.pushes.count, reading.pushes.count)
   }
 }

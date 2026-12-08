@@ -24,6 +24,8 @@ final class PhoneModel {
   /// launch waits for its read).
   @ObservationIgnored private let store = try? LocalStore()
   @ObservationIgnored private var saving: Task<Void, Never>?
+  /// A read was shown: the kept history loading behind the launch is not wanted any more.
+  @ObservationIgnored private var readShown = false
   @ObservationIgnored private var reads = 0
   /// The last read's notification update: Log Payment waits for it, or iOS may suspend the app
   /// before the reminders are scheduled.
@@ -32,6 +34,7 @@ final class PhoneModel {
   private init() {
     // The last reading at once (no empty screen while the first read runs, seconds on an iPhone).
     if let kept = try? store?.launch() { feed.show(kept) }
+    showKeptHistory()
     feed.applyAll = { [weak self] corrections in
       // Many at once (Mark All Seen): every line written, then one read.
       self?.write { folder in for correction in corrections { try correction.append(to: ICloud.editsFile(in: folder)) } }
@@ -160,6 +163,7 @@ final class PhoneModel {
     if let reading = outcome.reading {
       // What the screens look up, made here off the main thread (seconds' worth at 20 years).
       let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value
+      readShown = true
       feed.show(reading, overview: overview)
       feed.teacher = Teacher(loaded: outcome.loaded)
       keep(reading)
@@ -169,6 +173,20 @@ final class PhoneModel {
     feed.problem = outcome.files.data.isEmpty ? "No payments yet: add one, or set up automatic capture" : nil
     handToWidget(feed.pushes)
     notify()
+  }
+
+  /// Launch shows two months at once; the rest of the kept history follows from the store
+  /// (seconds at 20 years, well before the read has gone through every file), unless the read
+  /// is already there.
+  private func showKeptHistory() {
+    guard let store else { return }
+    Task {
+      let kept = await Task.detached(priority: .userInitiated) { () -> (Reading, Overview)? in
+        guard let reading = try? store.launch(since: .distantPast) else { return nil }
+        return (reading, Overview(reading))
+      }.value
+      if let (reading, overview) = kept, !readShown { feed.show(reading, overview: overview) }
+    }
   }
 
   /// Saved off the main thread (seconds at 20 years), one after another: an older reading never
