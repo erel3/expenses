@@ -10,6 +10,23 @@ final class LedgerTests: XCTestCase {
     return Ledger.payments(try parser.reparse(Fixtures.text, edits: Fixtures.edits))
   }
 
+  func testShopsWithoutACategoryMostSpentFirst() throws {
+    let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
+    let kaspi = { (day: Int, body: String) in
+      #"{"time":"2026-11-1\#(day)T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"\#(body)\nДоступно: 1 ₸"}"#
+    }
+    let lines = [
+      kaspi(1, "Покупка: 1 500 ₸\\nCOFFEE BOOM"), kaspi(2, "Покупка: 1 700 ₸\\nCOFFEE BOOM"),
+      kaspi(3, "Покупка: 9 000 ₸\\nBIG SHOP"), kaspi(4, "Покупка: 800 ₸\\nTAXI ONE"),
+      kaspi(5, "Отмена покупки: 400 ₸\\nREFUND ONLY"),
+    ]
+    let edits = #"{"time":"2026-11-01T00:00:00+05:00","edit":"category","merchant":"TAXI ONE","value":"transport"}"#
+    let pushes = try parser.reparse(lines.joined(separator: "\n"), edits: edits)
+    let shops = Ledger.uncategorized(pushes)
+    XCTAssertEqual(shops.map(\.key), ["BIG SHOP", "COFFEE BOOM"], "categorized and refund-only shops left out")
+    XCTAssertEqual(shops.last.map { [$0.count, Int($0.total)] }, [2, 3200])
+  }
+
   func testMonthTotalCountsRefundsAndForeignInTenge() throws {
     let november = Ledger.inMonth(try payments(), Month(year: 2026, month: 11), calendar: calendar)
     XCTAssertEqual(november.count, 6)

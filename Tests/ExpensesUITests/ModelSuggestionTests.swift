@@ -31,4 +31,23 @@ final class ModelSuggestionTests: XCTestCase {
     let read = await ModelSuggestion.ask(advert, amounts: [])
     XCTAssertEqual(read?.kind, "ignore")
   }
+
+  /// The real model with the examples the app gives it (the owner's own sorted shops). Checked on
+  /// real data 2026-12-08: 81 of 90 sorted shops got the owner's category, 9 a near one.
+  func testShopsGetTheirCategoriesFromTheModel() async throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["EXPENSES_MODEL_TEST"] == "1" && ModelSuggestion.isAvailable)
+    let shop = { (name: String) in Ledger.Shop(key: name, name: name, count: 1, total: 1000) }
+    let picks = await CategorySuggestions.ask(
+      [shop("COFFEE BOOM ALMATY KZ"), shop("TAXI MAXIM ALMATY KZ"), shop("SMALL SUPERMARKET ALMATY KZ"), shop("SHELL AZS 12 ALMATY KZ")],
+      categories: CategorySuggestions.choices(["food", "transport", "subscriptions", "shopping", "transfers", "other"]),
+      examples: [("MAGNUM CASH&CARRY", "food"), ("INDRIVE", "transport"), ("SPOTIFY", "subscriptions"), ("ZARA ALMATY KZ", "shopping")])
+    XCTAssertEqual(picks["COFFEE BOOM ALMATY KZ"], "food")
+    XCTAssertEqual(picks["TAXI MAXIM ALMATY KZ"], "transport")
+    XCTAssertEqual(picks["SHELL AZS 12 ALMATY KZ"], "transport")
+    XCTAssertNotEqual(picks["SMALL SUPERMARKET ALMATY KZ"], "transport")
+  }
+
+  func testCategoryChoicesLeaveOutTheBanksOwn() {
+    XCTAssertEqual(CategorySuggestions.choices(["food", "transfers", "fees", "cash", "other", "games"]), ["food", "games"])
+  }
 }

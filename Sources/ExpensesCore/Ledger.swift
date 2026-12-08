@@ -124,6 +124,36 @@ public enum Ledger {
   }
 
   /// Every counted payment of a subscription (`recurring` = its key), newest first.
+  /// A shop whose payments have no category: what "every <shop>" would name (`recurring`).
+  public struct Shop: Equatable, Sendable, Identifiable {
+    public let key: String
+    /// As the newest payment prints it.
+    public let name: String
+    public let count: Int
+    public let total: Double
+    public var id: String { key }
+
+    public init(key: String, name: String, count: Int, total: Double) {
+      self.key = key
+      self.name = name
+      self.count = count
+      self.total = total
+    }
+  }
+
+  /// Shops with payments that count and have no category, most spent first (Settings → Categories
+  /// → Suggest Categories). Transfers, refunds-only shops and greyed rows are no shops.
+  public static func uncategorized(_ pushes: [Push]) -> [Shop] {
+    let open = payments(pushes).filter { $0.kind == nil && ($0.category ?? "").isEmpty && !($0.recurring ?? "").isEmpty }
+    return Dictionary(grouping: open) { $0.recurring! }
+      .map { key, list in
+        let newest = newestFirst(list).first
+        return Shop(key: key, name: newest?.merchant ?? key, count: list.count, total: list.reduce(0) { $0 + ($1.value ?? 0) })
+      }
+      .filter { $0.total > 0 }
+      .sorted { ($0.total, $0.key) > ($1.total, $1.key) }
+  }
+
   public static func history(_ pushes: [Push], of key: String) -> [Push] {
     newestFirst(payments(pushes).filter { $0.recurring == key && $0.kind == nil })
   }

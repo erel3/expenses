@@ -10,6 +10,7 @@ struct CategoriesView: View {
   let calendar: Calendar
   @State private var editing: ExpenseCategory?
   @State private var adding = false
+  @State private var suggesting = false
 
   var body: some View {
     let payments = Ledger.payments(feed.pushes)
@@ -31,6 +32,15 @@ struct CategoriesView: View {
         Text("Drag to change the order: the pickers follow it. Payments with no category are Other.")
       }
       Section { row(ExpenseCategory(name: "other"), all["other"] ?? [], month) }
+      // Apple Intelligence only: no suggestions where the model is not there.
+      if ModelSuggestion.isAvailable, !(all["other"] ?? []).isEmpty {
+        Section {
+          Button("Suggest Categories…") { suggesting = true }
+            .disabled(!feed.canCorrect)
+        } footer: {
+          Text("Apple Intelligence suggests a category for each shop without one; you check them before they apply.")
+        }
+      }
     }
     .navigationTitle("Categories")
     .environment(\.categoryLooks, feed.looks)
@@ -45,6 +55,7 @@ struct CategoriesView: View {
     }
     .sheet(item: $editing) { CategoryEditor(category: $0, feed: feed) }
     .sheet(isPresented: $adding) { CategoryEditor(category: nil, feed: feed) }
+    .sheet(isPresented: $suggesting) { CategorySuggestionsView(feed: feed) }
   }
 
   private func row(_ category: ExpenseCategory, _ payments: [Push], _ month: Month) -> some View {
