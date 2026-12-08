@@ -68,14 +68,18 @@ extension Reparse {
       matched[push] = (row, how)
     }
     // Pushes find their rows on their own day first, then the rest on the day before or after (a
-    // push stamped 00:01 for a payment the bank dates the day before).
-    for push in pushes { take(push, rowsOf(list[push], list[push].day), "push folded", needName: false) }
-    for push in pushes where matched[push] == nil {
-      let entry = list[push]
-      // Freedom names a payment differently in a push and in its statement ("Arbuz.kz", "Arbuz Group
-      // (Арбуз Груп)"): there the amount alone decides.
-      take(push, [-1, 1].flatMap { rowsOf(entry, shift(entry.day, $0)) }, "push folded (next to its day)",
-           needName: entry.account == "kaspi-gold")
+    // push stamped 00:01 for a payment the bank dates the day before). On each, every push that
+    // names its row takes it before any push goes by the amount alone: deliberately not parse.js,
+    // where a push with an unknown name could take the row of a later push that names it.
+    let ownDay = { (push: Int) in rowsOf(list[push], list[push].day) }
+    let nextDays = { (push: Int) in [-1, 1].flatMap { rowsOf(list[push], shift(list[push].day, $0)) } }
+    for push in pushes { take(push, ownDay(push), "push folded", needName: true) }
+    for push in pushes where matched[push] == nil { take(push, ownDay(push), "push folded", needName: false) }
+    for push in pushes where matched[push] == nil { take(push, nextDays(push), "push folded (next to its day)", needName: true) }
+    // Freedom names a payment differently in a push and in its statement ("Arbuz.kz", "Arbuz Group
+    // (Арбуз Груп)"): there the amount alone decides.
+    for push in pushes where matched[push] == nil && list[push].account != "kaspi-gold" {
+      take(push, nextDays(push), "push folded (next to its day)", needName: false)
     }
     func fold(_ row: Int, _ other: Entry, time: Bool) {
       used.insert(row)

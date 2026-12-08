@@ -16,6 +16,8 @@ public enum Reparse {
     public var report: [MergeNote]
     /// What delete corrections took out (Recently Deleted).
     public var deleted: [Entry]
+    /// Every notification and typed entry as captured (`captured`), newest first.
+    public var captured: [Entry]
   }
 
   /// A line of a data file with its place among them (what ownRows says about it).
@@ -78,6 +80,8 @@ public enum Reparse {
     // rule must meet each push after the earlier ones (2026-11-25: a manual entry vanished behind a
     // later identical one).
     let read = lines(text, rules: rules)
+    // Every notification is read once, for the payments and for the captured list alike.
+    let pushes = readPushes(read, rules: rules, deleted: edits.deleted, now: now)
     var sameRows: [Int: [String]] = [:]
     let rows = JS.sorted(ownRows(read.lines, read.statements, &report, &sameRows), by: { JSTime.at($0["time"]) })
     var seen: [String: Double] = [:]
@@ -96,7 +100,7 @@ public enum Reparse {
         seen[key] = at
         if let before, at - before < samePushMs { continue }
       }
-      var entry = Entry.parse(line.fields, now: now, rules: rules)
+      var entry = pushes.byLine[line.index] ?? Entry.parse(line.fields, now: now, rules: rules)
       entry.id = id
       entry.aliases = sameRows[line.index]
       list.append(entry)
@@ -116,7 +120,7 @@ public enum Reparse {
         kept.append(entry)
       }
     }
-    return Result(entries: kept + read.unreadable, report: report, deleted: deleted)
+    return Result(entries: kept + read.unreadable, report: report, deleted: deleted, captured: pushes.captured)
   }
 
   /// Every push as captured (bank pushes and typed entries, the same line once; no statement rows),
@@ -127,17 +131,24 @@ public enum Reparse {
   }
 
   static func captured(_ text: String, rules: RuleSet, deleted: [String: Double], now: Date) -> [Entry] {
-    let read = lines(text, rules: rules)
+    readPushes(lines(text, rules: rules), rules: rules, deleted: deleted, now: now).captured
+  }
+
+  /// Every notification and typed entry read (the same line once), by its place among the lines,
+  /// and the captured list: the not deleted ones, newest first, unreadable lines last.
+  static func readPushes(_ read: Lines, rules: RuleSet, deleted: [String: Double], now: Date) -> (byLine: [Int: Entry], captured: [Entry]) {
     var ids: Set<String> = []
+    var byLine: [Int: Entry] = [:]
     var out: [Entry] = []
     for line in read.lines where !line.isStatementRow {
       let id = Entry.pushID(line.fields)
-      guard deleted[id] == nil, ids.insert(id).inserted else { continue }
+      guard ids.insert(id).inserted else { continue }
       var entry = Entry.parse(line.fields, now: now, rules: rules)
       entry.id = id
-      out.append(entry)
+      byLine[line.index] = entry
+      if deleted[id] == nil { out.append(entry) }
     }
-    return JS.sorted(out, by: { -$0.at }) + read.unreadable
+    return (byLine, JS.sorted(out, by: { -$0.at }) + read.unreadable)
   }
 
   /// One data file of this install without the lines it may drop for good: a deleted line once the
@@ -283,10 +294,32 @@ public enum Reparse {
   /// gave for that currency within a week (Kaspi prints "9,90 $ (4 554,59 ₸)"); otherwise the amount
   /// is converted at that rate. Neither known: no tenge.
   static func foreignInTenge(_ list: inout [Entry]) {
-    let rates = list.filter { ($0.currency ?? "₸") != "₸" && ($0.amount ?? 0) != 0 && !($0.amount ?? 0).isNaN && ($0.kzt ?? 0) != 0 && !($0.kzt ?? 0).isNaN }
+    // The rates the banks gave, per currency, in time order (the list is).
+    var known: [String: [(at: Double, rate: Double)]] = [:]
+    for entry in list {
+      guard let currency = entry.currency, currency != "₸", let amount = entry.amount, amount != 0, !amount.isNaN,
+            let kzt = entry.kzt, kzt != 0, !kzt.isNaN else { continue }
+      known[currency, default: []].append((entry.at, abs(kzt / amount)))
+    }
+    // The nearest within a week; equally near: the earlier.
     func rate(_ entry: Entry) -> Double? {
-      let near = rates.filter { $0.currency == entry.currency && abs($0.at - entry.at) <= 7 * JSTime.day }
-      return JS.sorted(near) { abs($0.at - entry.at) - abs($1.at - entry.at) }.first.map { abs($0.kzt! / $0.amount!) }
+      guard let rates = known[entry.currency ?? "₸"], !rates.isEmpty else { return nil }
+      let at = entry.at
+      var low = 0
+      var high = rates.count
+      while low < high {
+        let middle = (low + high) / 2
+        if rates[middle].at < at { low = middle + 1 } else { high = middle }
+      }
+      var best: Int?
+      if low > 0 {
+        var before = low - 1
+        while before > 0, rates[before - 1].at == rates[before].at { before -= 1 }
+        best = before
+      }
+      if low < rates.count, best.map({ rates[low].at - at < at - rates[$0].at }) ?? true { best = low }
+      guard let best, abs(rates[best].at - at) <= 7 * JSTime.day else { return nil }
+      return rates[best].rate
     }
     var before: (at: Double, value: Double)?
     for index in list.indices where list[index].app == "Freedom" {
@@ -314,27 +347,55 @@ public enum Reparse {
   /// rates), so the rows add up to the bank's figure. When another statement shows some of those
   /// days, the share is unknown: the rows left take the rate alone.
   static func freedomTenge(_ list: inout [Entry], _ statements: [Header], _ lines: [Line], rates: [String: [String: Double]], now: Date) {
+    let headers = statements.filter { $0.foreign != nil }
+    if headers.isEmpty { return }
     let months = JS.sorted(Array(rates.keys))
     let monthIndex = { (month: String) in JS.number(JS.slice(month, 0, 4)) * 12 + JS.number(JS.slice(month, 5, 7)) }
+    let indices = months.map(monthIndex)
+    // The month with rates nearest to `month`; equally near: the earlier.
+    func nearestMonth(_ month: String) -> String? {
+      if rates[month] != nil { return month }
+      let target = monthIndex(month)
+      var low = 0
+      var high = indices.count
+      while low < high {
+        let middle = (low + high) / 2
+        if indices[middle] < target { low = middle + 1 } else { high = middle }
+      }
+      let before = low > 0 ? low - 1 : nil
+      let after = low < indices.count ? low : nil
+      guard let pick = [before, after].compactMap({ $0 }).min(by: { abs(indices[$0] - target) < abs(indices[$1] - target) }) else {
+        return nil
+      }
+      return months[pick]
+    }
+    // Each statement's rows in the list, and its lines, gathered once.
+    var rowsOf: [String: [Int]] = [:]
+    for index in list.indices where list[index].app == "Freedom statement" {
+      if let name = list[index].statement { rowsOf[name, default: []].append(index) }
+    }
+    var linesOf: [String: [Line]] = [:]
+    for line in lines where line.app == "Freedom statement" {
+      if let name = line.statement { linesOf[name, default: []].append(line) }
+    }
     func inTenge(_ entry: Entry) -> Double? {
       let month = JS.slice(entry.time, 0, 7)
-      let nearest = rates[month] != nil ? month : JS.sorted(months) { abs(monthIndex($0) - monthIndex(month)) - abs(monthIndex($1) - monthIndex(month)) }.first
+      let nearest = nearestMonth(month)
       let code = entry.currency.flatMap { currencyCodes[$0] } ?? (entry.currency ?? "undefined").lowercased()
       guard let nearest, let rate = rates[nearest]?[code], rate > 0 else { return nil }
       return (entry.amount ?? .nan) / rate
     }
-    for header in statements {
+    for header in headers {
       guard let foreign = header.foreign else { continue }
       for (op, spentValue) in foreign {
         let spent = Optional(spentValue).numeric
         let foreignRow = { (entry: Entry) in
           entry.app == "Freedom statement" && entry.statement == header.name && entry.operation == op && entry.currency != "₸"
         }
-        let rows = list.indices.filter { foreignRow(list[$0]) && list[$0].amount != nil }
+        let rows = (rowsOf[header.name] ?? []).filter { foreignRow(list[$0]) && list[$0].amount != nil }
         let open = rows.filter { list[$0].kzt == nil }
         if open.isEmpty { continue }
-        let listed = Set(lines.filter { $0.app == "Freedom statement" && $0.statement == header.name }
-          .map { Entry.parse($0.fields, now: now) }.filter(foreignRow).map(\.pushID))
+        let listed = Set((linesOf[header.name] ?? []).map { Entry.parse($0.fields, now: now) }.filter(foreignRow).map(\.pushID))
         let estimates = open.map { inTenge(list[$0]) }
         if rows.count != listed.count {
           for (index, estimate) in zip(open, estimates) { if let estimate { list[index].kzt = JS.round2(estimate) } }
@@ -344,13 +405,24 @@ public enum Reparse {
         let weights = estimates.allSatisfy { $0 != nil } ? estimates.map { $0! } : open.map { list[$0].amount ?? .nan }
         let total = weights.reduce(0, +)
         if total == 0 || total.isNaN { continue }
-        var given: Double = 0
-        for (position, index) in open.enumerated() {
-          let value = position == open.count - 1 ? JS.round2(rest - given) : JS.round2(rest * weights[position] / total)
-          list[index].kzt = value
-          given += value
+        // In whole tiyn, by the largest remainder: the shares add up to the bank's figure exactly,
+        // and no row takes more than a tiyn of the rounding (deliberately not parse.js, where the
+        // last row took all of it).
+        for (index, tiyn) in zip(open, Self.apportion(JS.round(rest * 100), weights.map { $0 / total })) {
+          list[index].kzt = Double(tiyn) / 100
         }
       }
     }
+  }
+
+  /// `units` shared by `shares` (adding up to 1), each a whole unit: the floor of its exact share,
+  /// then one more for the largest remainders (equal ones: the earlier) until all are given.
+  static func apportion(_ units: Double, _ shares: [Double]) -> [Int] {
+    let exact = shares.map { Double(units) * $0 }
+    var given = exact.map { Int($0.rounded(.down)) }
+    let left = Int(units) - given.reduce(0, +)
+    let order = given.indices.sorted { (exact[$0] - Double(given[$0]), $1) > (exact[$1] - Double(given[$1]), $0) }
+    for index in order.prefix(max(0, left)) { given[index] += 1 }
+    return given
   }
 }

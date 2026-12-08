@@ -127,7 +127,7 @@ public actor Reader {
     }
     var reading = Reading(
       pushes: pushes,
-      captured: Parser.captured(loaded.data, rules: loaded.rules, edits: loaded.edits),
+      captured: parser.captured,
       subscriptions: subscriptions,
       rules: Rules.list(loaded.rules),
       banks: Rules.banks(loaded.rules),

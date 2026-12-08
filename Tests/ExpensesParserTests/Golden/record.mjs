@@ -1,6 +1,7 @@
 // Records every call expenses-capture's test suite makes into parse.js, with what parse.js gave
 // back: the golden cases ParserGoldenTests replays against the Swift parser. Run while parse.js is
-// still the reference (architecture v2, P1-P2); afterwards cases.json is the record.
+// still the reference (architecture v2, P1-P2); afterwards cases.json is the record, changed by
+// hand where the Swift parser answers differently on purpose (CHANGES.md): never record again.
 //   node record.mjs [path/to/expenses-capture]   (default: ../../../../expenses-capture)
 import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

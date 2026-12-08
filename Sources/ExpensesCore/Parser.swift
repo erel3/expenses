@@ -30,6 +30,8 @@ public final class Parser {
   public private(set) var report: [MergeNote] = []
   /// What delete corrections took out on the last reparse (Recently Deleted).
   public private(set) var deleted: [Push] = []
+  /// Every push as the last reparse captured it, newest first: the Notifications list.
+  public private(set) var captured: [Push] = []
 
   public init() {}
 
@@ -43,6 +45,7 @@ public final class Parser {
     last = (result.entries, edits)
     report = result.report
     deleted = result.deleted.map(Push.init)
+    captured = result.captured.map(Push.init)
     return result.entries.map(Push.init)
   }
 

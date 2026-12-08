@@ -3,10 +3,10 @@ import ExpensesTesting
 import Foundation
 import XCTest
 
-/// Whole reads through node parse.js and through the Swift parser, the same input: a made-up
-/// history (always) and the owner's own iCloud data (`EXPENSES_REAL=1`, the Mac only, nothing
-/// leaves it). Identical ids and spending per id, and everything else the same unless listed as
-/// deliberately better.
+/// A whole read of a made-up history through node parse.js and through the Swift parser: identical
+/// ids and spending per id. parse.js was the reference while the parser was ported (architecture
+/// v2, P1-P2); the owner's data is held by `BaselineTests` (the parser before) since. Skipped once
+/// parse.js is gone; delete it when a deliberate change reaches the made-up history.
 final class DataOracleTests: XCTestCase {
   private static let ownRules = """
     {"time":"2026-01-01T00:00:00+05:00","rule":{"id":"own-ads","app":"Halyk","kind":"ignore","when":{"title":{"starts":"Presale"}}}}
@@ -16,20 +16,6 @@ final class DataOracleTests: XCTestCase {
   func testAMadeUpHistoryReadsTheSame() throws {
     let history = History(years: 2, notesPerMonth: 400, statementYears: 1, shops: 300, edits: 500)
     try compare(text: history.data, edits: history.editsText, rules: Self.ownRules, rates: [:])
-  }
-
-  func testTheOwnersDataReadsTheSame() throws {
-    try XCTSkipUnless(ProcessInfo.processInfo.environment["EXPENSES_REAL"] == "1", "EXPENSES_REAL=1 reads the owner's iCloud data")
-    let home = FileManager.default.homeDirectoryForCurrentUser
-    let folder = home.appending(path: "Library/Mobile Documents/iCloud~com~akim~expenses/Documents")
-    let names = JS.sorted(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") && $0 != "upload.json" })
-    let read = { (keep: (String) -> Bool) in
-      try names.filter(keep).map { try String(contentsOf: folder.appending(path: $0), encoding: .utf8) }.joined(separator: "\n")
-    }
-    let ratesFile = home.appending(path: "Library/Caches/com.akim.expenses/rates-kzt.json")
-    let rates = (try? String(contentsOf: ratesFile, encoding: .utf8)).flatMap { JSON.parse($0)?["months"] }
-    try compare(text: read { !$0.hasPrefix("edits-") && !$0.hasPrefix("rules-") }, edits: read { $0.hasPrefix("edits-") },
-                rules: read { $0.hasPrefix("rules-") }, rates: Golden.rates(rates))
   }
 
   private func compare(text: String, edits: String, rules: String, rates: [String: [String: Double]],
@@ -70,6 +56,7 @@ final class DataOracleTests: XCTestCase {
     problems += Golden.diff(.array(result.deleted.map { .object($0.json) }), theirs["deleted"], "deleted").prefix(5)
     let captured = Reparse.captured(text, rules: rules, edits: edits, now: now)
     problems += Golden.diff(.array(captured.map { .object($0.json) }), theirs["captured"], "captured").prefix(5)
+    problems += Golden.diff(.array(result.captured.map { .object($0.json) }), theirs["captured"], "reparse's captured").prefix(5)
     let subscriptions = Reparse.subscriptions(result.entries, edits: edits, now: now)
     if subscriptions != Golden.decode([Subscription].self, theirs["subscriptions"]) { problems.append("subscriptions differ") }
     if Reparse.categories(edits: edits) != Golden.decode([ExpenseCategory].self, theirs["categories"]) { problems.append("categories differ") }
