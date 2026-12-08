@@ -25,6 +25,7 @@ targets:
     sources:
       - path: Phone
       - path: Shared
+      - path: ../Sources/ExpensesApp/SpendingIntent.swift
       - path: Assets.xcassets
       # The one parser the phone automation, `just reparse` and the Mac app also run.
       - path: ../../expenses-capture/parse.js

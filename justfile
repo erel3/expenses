@@ -1,5 +1,6 @@
 # Expenses: owner-only macOS app. SwiftPM builds the binaries; `just app` wraps them into
-# dist/Expenses.app with the widget inside (no Xcode project, Batteries' recipe).
+# dist/Expenses.app with the widget inside and the App Intents metadata (no Xcode project,
+# Batteries' recipe).
 
 sign_id := env("CODESIGN_ID", "Developer ID Application: Andrey Kim (73R36N2A46)")
 # The parser the app runs: expenses-capture's parse.js, the same file the phone and `just reparse` run.
@@ -71,6 +72,18 @@ _bundle variant:
   cp "$bin/ExpensesApp" "{{app}}/Contents/MacOS/Expenses"
   cp "$bin/ExpensesWidget" "{{appex}}/Contents/MacOS/ExpensesWidget"
   cp "{{capture}}/parse.js" "{{app}}/Contents/Resources/parse.js"
+  # Siri and Shortcuts find the app's intents (SpendingIntent) only through Metadata.appintents,
+  # which Xcode writes and `swift build` does not: made here from the compiler's const values,
+  # as Xcode's "Extract App Intents Metadata" step does.
+  objects="$(dirname "$(dirname "$bin")")/Intermediates.noindex/Expenses.build/Release/ExpensesApp-p.build/Objects-normal/arm64"
+  test -f "$objects/ExpensesApp-primary.swiftconstvalues" || { echo "no App Intents const values in $objects"; exit 1; }
+  echo "$objects/ExpensesApp-primary.swiftconstvalues" > "$objects/constvalues.list"
+  xcrun appintentsmetadataprocessor --output "{{app}}/Contents/Resources" --module-name ExpensesApp \
+    --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+    --xcode-version "$(xcodebuild -version | awk '/Build version/ {print $3}')" --platform-family macOS \
+    --deployment-target 15.0 --target-triple arm64-apple-macos15.0 --binary-file "{{app}}/Contents/MacOS/Expenses" \
+    --source-file-list "$objects/ExpensesApp.SwiftFileList" --swift-const-vals-list "$objects/constvalues.list" 2>&1 | grep -v "^20.. " || true
+  test -f "{{app}}/Contents/Resources/Metadata.appintents/extract.actionsdata" || { echo "App Intents metadata missing"; exit 1; }
   cp App/PrivacyInfo.xcprivacy "{{app}}/Contents/Resources/"
   cp App/PrivacyInfo.xcprivacy "{{appex}}/Contents/Resources/"
   cp App/Info.plist "{{app}}/Contents/Info.plist"
