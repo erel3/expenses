@@ -34,7 +34,9 @@ let package = Package(
       // then runs the @main Widget. Entered at main directly, the widget traps at launch (Batteries).
       linkerSettings: [.unsafeFlags(["-Xlinker", "-application_extension", "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
     ),
-    .testTarget(name: "ExpensesCoreTests", dependencies: ["ExpensesCore"], path: "Tests/ExpensesCoreTests", swiftSettings: swift6),
-    .testTarget(name: "ExpensesUITests", dependencies: ["ExpensesUI"], path: "Tests/ExpensesUITests", swiftSettings: swift6)
+    // Made-up histories of any size for the perf and property tests (no real data).
+    .target(name: "ExpensesTesting", path: "Tests/ExpensesTesting", swiftSettings: swift6),
+    .testTarget(name: "ExpensesCoreTests", dependencies: ["ExpensesCore", "ExpensesTesting"], path: "Tests/ExpensesCoreTests", swiftSettings: swift6),
+    .testTarget(name: "ExpensesUITests", dependencies: ["ExpensesUI", "ExpensesTesting"], path: "Tests/ExpensesUITests", swiftSettings: swift6)
   ]
 )

@@ -164,6 +164,11 @@ test:
 lint:
   swiftlint --strict
 
+# The 20-year scale test (architecture v2), release build: `EXPENSES_PERF_YEARS=2 just perf` for a
+# quick run, `EXPENSES_PERF_DUMP=/dir` also writes the made-up files.
+perf:
+  EXPENSES_PERF=1 swift test -c release --filter PerfTests
+
 clean:
   rm -rf .build dist
 
