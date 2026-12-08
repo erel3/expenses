@@ -15,9 +15,10 @@ public struct CaptureSetupView: View {
   @State private var guiding = false
 
   /// The ready automation, shared from the owner's iPhone ("Handle Payment"), through the site:
-  /// expenses.erel3.me/automation opens in Safari and forwards to the iCloud link, whose page's Get
-  /// Shortcut imports it. Opened by the app straight, the iCloud link went to Shortcuts and failed
-  /// to import; a file shared to Shortcuts worked but the owner prefers the link (2026-12-08).
+  /// expenses.erel3.me/automation opens in Safari and hands Shortcuts `workflow://shortcuts/<id>`,
+  /// as iCloud's own Get Shortcut does. The https iCloud link handed to Shortcuts fails ("can't
+  /// connect to the gallery"); a file shared to Shortcuts worked but the owner prefers the link
+  /// (2026-12-08).
   static let automationLink = URL(string: "https://expenses.erel3.me/automation")!
 
   /// A built-in payment rule of a bank that is on, with its example and what it reads: what a
@@ -54,7 +55,7 @@ public struct CaptureSetupView: View {
             Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
           }
           VStack(alignment: .leading, spacing: 6) {
-            step(1, "Tap Add the Automation, then Get Shortcut and Add Shortcut.")
+            step(1, "Tap Add the Automation, open it in Shortcuts, then Add Shortcut.")
             step(2, "Check it is on in Shortcuts → Automation.")
             step(3, "It listens to Kaspi.kz, Freedom and Halyk: add or remove bank apps to match yours.")
           }
