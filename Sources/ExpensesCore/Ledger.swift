@@ -151,9 +151,10 @@ public enum Ledger {
   }
 
   /// Shops with payments that count and have no category, most spent first (Suggest Categories).
-  /// Refunds-only shops are left out.
+  /// A shop with only a refund this far (bought before the history, or the purchase given a
+  /// category of its own) is one too, last: left out, it sat in Other with no way to sort it.
   public static func uncategorized(_ pushes: [Push]) -> [Shop] {
-    shops(payments(pushes).filter { ($0.category ?? "").isEmpty }).filter { $0.total > 0 }
+    shops(payments(pushes).filter { ($0.category ?? "").isEmpty })
   }
 
   /// Search over every month: shops whose name or key holds `text`, most spent first, and payments

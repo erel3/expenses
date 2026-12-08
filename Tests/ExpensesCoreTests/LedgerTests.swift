@@ -24,8 +24,10 @@ final class LedgerTests: XCTestCase {
     let edits = #"{"time":"2026-11-01T00:00:00+05:00","edit":"category","merchant":"TAXI ONE","value":"transport"}"#
     let pushes = parser.reparse(lines.joined(separator: "\n"), edits: edits)
     let shops = Ledger.uncategorized(pushes)
-    XCTAssertEqual(shops.map(\.key), ["BIG SHOP", "COFFEE BOOM"], "categorized and refund-only shops left out")
-    XCTAssertEqual(shops.last.map { [$0.count, Int($0.total)] }, [2, 3200])
+    XCTAssertEqual(shops.map(\.key), ["BIG SHOP", "COFFEE BOOM", "REFUND ONLY"], "categorized ones left out, a refund-only one last")
+    XCTAssertEqual(shops[1].count, 2)
+    XCTAssertEqual(Int(shops[1].total), 3200)
+    XCTAssertEqual(Int(shops[2].total), -400)
   }
 
   func testSearchFindsShopsAndPaymentsInEveryMonth() throws {
