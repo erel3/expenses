@@ -8,9 +8,19 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   let monitor = Monitor()
   private var window: NSWindow?
+  private var quitKey: Any?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.mainMenu = Self.mainMenu()
+    // ⌘Q closes the window like ⌘W (owner, 2026-12-08): quitting stops the widget's updates, so it
+    // takes Settings → Quit Expenses (or the menu item). Logout and restart still quit: they do not
+    // come through a key press.
+    quitKey = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      let command = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+      guard command, event.charactersIgnoringModifiers == "q" else { return event }
+      self?.window?.performClose(nil)
+      return nil
+    }
     monitor.start()
     #if !APPSTORE
     Updater.shared.start()
@@ -62,12 +72,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     NSApp.setActivationPolicy(.accessory)
   }
 
-  /// Key equivalents come from the main menu, also for a background app: without one ⌘W and ⌘Q
-  /// do nothing. ⌘W closes the window and keeps feeding the widget; ⌘Q quits.
+  /// Key equivalents come from the main menu, also for a background app: without one ⌘W does
+  /// nothing. ⌘W closes the window and keeps feeding the widget; so does ⌘Q (the key monitor above).
   static func mainMenu() -> NSMenu {
     let app = NSMenu()
     app.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-    app.addItem(withTitle: "Quit Expenses", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    app.addItem(withTitle: "Quit Expenses", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     let root = NSMenuItem()
     root.submenu = app
     let menu = NSMenu()
@@ -126,6 +136,11 @@ struct MacSettings: View {
       Link("Expenses \(Updater.currentVersion) on GitHub", destination: Updater.page)
     }
     #endif
+    Section {
+      Button("Quit Expenses") { NSApp.terminate(nil) }
+    } footer: {
+      Text("⌘Q and ⌘W close the window; Expenses keeps the widget current. Quit stops it until Expenses opens again.")
+    }
   }
 
   private func setOpenAtLogin(_ on: Bool) {
