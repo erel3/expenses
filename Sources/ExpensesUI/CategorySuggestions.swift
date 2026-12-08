@@ -92,6 +92,8 @@ enum CategorySuggestions {
 /// and the next one ahead.
 struct CategorySuggestionsView: View {
   let feed: Feed
+  /// These shops only (Payments' To Review card); nil: every shop without a category.
+  var only: [Ledger.Shop]?
   @Environment(\.dismiss) private var dismiss
   @State private var shops: [Ledger.Shop] = []
   @State private var examples: [(name: String, category: String)] = []
@@ -155,7 +157,7 @@ struct CategorySuggestionsView: View {
         // Once per sheet: the task runs again each time a shop's screen is closed, and a list
         // built anew (applied shops gone, skipped ones last) put other shops under the same page.
         guard !loaded else { return }
-        shops = CategorySuggestions.order(feed.uncategorized, skipped: skipped)
+        shops = only ?? CategorySuggestions.order(feed.uncategorized, skipped: skipped)
         examples = CategorySuggestions.examples(feed.pushes)
         loaded = true
       }

@@ -177,10 +177,8 @@ public struct ExpensesView<Settings: View>: View {
           }
           status
           if feed.isSample { SampleBanner(feed: feed) }
-          // One card at a time, the most money first; every answer is a correction like any other.
-          if feed.canCorrect, let question = feed.ownQuestions.first {
-            ownQuestion(question)
-          }
+          // What waits for the owner: new shops to sort, the own-card question. The month going on only.
+          if month == Month(now, calendar: calendar) { ToReview(feed: feed, now: now, calendar: calendar) }
         }
         .listRowSeparator(.hidden)
       }
@@ -312,34 +310,6 @@ public struct ExpensesView<Settings: View>: View {
       }
     }
     .listStyle(.inset)
-  }
-
-  /// "Is this your own card?" for transfers to a card or another bank: counted as spending until
-  /// answered (owner, 2026-12-03), so nothing is lost while it waits.
-  private func ownQuestion(_ question: OwnQuestion) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      let left = feed.ownQuestions.count
-      Text("Is this your own card or account?" + (left > 1 ? " (1 of \(left))" : "")).font(.headline)
-      let transfers = question.count == 1 ? "1 transfer" : "\(question.count) transfers"
-      // The transfers themselves, before answering for them.
-      NavigationLink {
-        OwnCardTransfers(feed: feed, question: question, now: now, calendar: calendar)
-      } label: {
-        Text("\(question.details): \(transfers), \(Money.text(question.value)). Counted as spending until you answer.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .multilineTextAlignment(.leading)
-      }
-      .buttonStyle(.borderless)
-      HStack {
-        Button("Mine, not spending") { feed.apply(.own(value: question.key)) }
-        Button("Not mine") { feed.apply(.notOwn(value: question.key)) }
-      }
-      .buttonStyle(.bordered) // two buttons in one list row: each its own tap on the iPhone
-    }
-    .padding(10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
   }
 
   private func chip(_ total: CategoryTotal) -> some View {

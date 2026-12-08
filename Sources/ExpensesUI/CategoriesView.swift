@@ -142,16 +142,11 @@ struct CategoryView: View {
       if name == "other" {
         let open = feed.uncategorized.count
         if open > 0 {
-          // Every shop without a category in one place, ten at a time; with Apple Intelligence
-          // each comes with a suggestion, without it the owner picks.
-          let model = ModelSuggestion.isAvailable
+          // Every shop without a category, the whole history, ten at a time (new ones come up on
+          // Payments' To Review card); with Apple Intelligence each comes with a suggestion.
           Section {
-            Button(model ? "Suggest Categories…" : "Sort Shops…") { suggesting = true }
+            Button("Sort All \(open) Shop\(open == 1 ? "" : "s")…") { suggesting = true }
               .disabled(!feed.canCorrect)
-          } footer: {
-            Text("\(open) shop\(open == 1 ? " has" : "s have") no category. "
-                 + (model ? "Apple Intelligence suggests one for each, ten at a time; you check them before they apply."
-                          : "Give each its category, ten at a time."))
           }
         }
       }
