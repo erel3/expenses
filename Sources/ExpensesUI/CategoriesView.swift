@@ -2,8 +2,10 @@ import Charts
 import ExpensesCore
 import SwiftUI
 
-/// The Categories tab: what each category took in a month, against the month before; drag to
-/// order (the pickers follow), add one. A category opens its screen: twelve months, its shops,
+/// The Categories tab: what each category took in a month, most first, against the month before,
+/// with the month as a ring; categories with nothing that month folded away. Reorder (the
+/// pickers' order) is its own mode, so the tab shows spending, not management (owner
+/// 2026-12-08). Add one. A category opens its screen: twelve months, its shops,
 /// its editor. Every change is a correction line, like a payment's category, so it reaches the
 /// other device and changes nothing written before.
 struct CategoriesView: View {
@@ -12,6 +14,8 @@ struct CategoriesView: View {
   let calendar: Calendar
   @State private var month: Month
   @State private var adding = false
+  /// Reorder mode: the owner's order, dragged; else the month's spending, most first.
+  @State private var ordering = false
 
   init(feed: Feed, now: Date, calendar: Calendar) {
     self.feed = feed
@@ -27,35 +31,61 @@ struct CategoriesView: View {
       .map { ($0.category, $0.value) })
     let all = Ledger.total(shown)
     let named = feed.categoryList.filter { $0.name != "other" }
+    // Spending first, the most first, Other among them (and any category the list does not have
+    // yet: the ring counts it, so must a row); the rest in the owner's order.
+    let names = named.map(\.name) + ["other"]
+    let spent = (names + totals.keys.filter { !names.contains($0) }.sorted()).filter { (totals[$0]?.value ?? 0) != 0 }
+      .sorted { (totals[$0]?.value ?? 0) > (totals[$1]?.value ?? 0) }
+    let idle = names.filter { (totals[$0]?.value ?? 0) == 0 }
     List {
       Section {
-        HStack(alignment: .firstTextBaseline) {
+        HStack {
           MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
           Spacer()
-          Text(Money.text(all)).font(.title.bold().monospacedDigit())
+          if ordering || all <= 0 { Text(Money.text(all)).font(.title.bold().monospacedDigit()) }
         }
         .listRowSeparator(.hidden)
-      }
-      Section {
-        ForEach(named) { category in
-          link(category.name, totals[category.name], before[category.name], all)
+        if !ordering, all > 0 {
+          ring(spent.map { ($0, totals[$0]?.value ?? 0) }.filter { $0.1 > 0 }, all: all)
+            .listRowSeparator(.hidden)
         }
-        .onMove { from, to in
-          var names = named.map(\.name)
-          names.move(fromOffsets: from, toOffset: to)
-          feed.apply(.orderCategories(names))
-        }
-      } footer: {
-        Text("Drag to reorder; the pickers follow. No category: Other.")
       }
-      Section { link("other", totals["other"], before["other"], all) }
+      if ordering {
+        Section {
+          ForEach(named) { category in
+            link(category.name, totals[category.name], before[category.name], all)
+          }
+          .onMove { from, to in
+            var names = named.map(\.name)
+            names.move(fromOffsets: from, toOffset: to)
+            feed.apply(.orderCategories(names))
+          }
+        } footer: {
+          Text("Drag to reorder; the pickers follow. No category: Other.")
+        }
+      } else {
+        Section {
+          ForEach(spent, id: \.self) { name in link(name, totals[name], before[name], all) }
+        }
+        if !idle.isEmpty {
+          Section {
+            DisclosureGroup("Nothing spent (\(idle.count))") {
+              ForEach(idle, id: \.self) { name in link(name, totals[name], before[name], all) }
+            }
+          }
+        }
+      }
     }
+    #if os(iOS)
+    .environment(\.editMode, .constant(ordering ? .active : .inactive))
+    #endif
     .navigationTitle("Categories")
     .environment(\.categoryLooks, feed.looks)
     .toolbar {
-      #if os(iOS)
-      ToolbarItem(placement: .topBarLeading) { EditButton() }
-      #endif
+      ToolbarItem(placement: .secondaryAction) {
+        Button(ordering ? "Done" : "Reorder") { withAnimation(.snappy) { ordering.toggle() } }
+          .disabled(!feed.canCorrect)
+      }
       ToolbarItem(placement: .primaryAction) {
         Button { adding = true } label: { Label("New Category", systemImage: "plus") }
           .disabled(!feed.canCorrect)
@@ -96,6 +126,28 @@ struct CategoriesView: View {
       }
       .padding(.vertical, 2)
     }
+  }
+
+  /// The month as a ring, one arc per category in its colour, the total in the middle.
+  private func ring(_ parts: [(String, Double)], all: Double) -> some View {
+    Chart(parts, id: \.0) { name, value in
+      SectorMark(angle: .value("Spent", value), innerRadius: .ratio(0.68), angularInset: 1.5)
+        .cornerRadius(3)
+        .foregroundStyle(CategoryStyle(name, look: feed.looks[name]).color)
+        .accessibilityLabel(name.capitalized)
+        .accessibilityValue(Money.text(value))
+    }
+    .chartLegend(.hidden)
+    .chartBackground { _ in
+      VStack(spacing: 0) {
+        Text(Money.text(all)).font(.title2.bold().monospacedDigit())
+          .contentTransition(.numericText(value: all))
+        Text("spent").font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .animation(.snappy, value: all)
+    .frame(height: 190)
+    .padding(.vertical, 6)
   }
 
   /// "+12% vs last month", nil when the month before had nothing to compare with.

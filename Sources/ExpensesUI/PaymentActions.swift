@@ -132,3 +132,82 @@ private struct FixAmountAlert: ViewModifier {
       .onChange(of: push?.id) { text = push.map { String(Int(($0.value ?? 0).rounded())) } ?? "" }
   }
 }
+
+/// A payment's category as a grid of the owner's categories, for this payment or for every
+/// payment of its shop: asked each time, this payment first (owner 2026-11-25: Wolt delivers
+/// different things). One tap sets it and closes; a new one is typed below the grid.
+struct CategoryGrid: View {
+  let feed: Feed
+  let push: Push
+  @Environment(\.dismiss) private var dismiss
+  @State private var every = false
+  @State private var newName = ""
+
+  var body: some View {
+    let current = push.shownCategory
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          if Feed.shopKey(push) != nil {
+            Picker("For", selection: $every) {
+              Text("This Payment").tag(false)
+              Text("Every Payment of This Shop").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+          }
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 12)], spacing: 16) {
+            ForEach(feed.categories, id: \.self) { name in
+              Button { pick(name) } label: {
+                VStack(spacing: 6) {
+                  CategoryIcon(category: name, size: 46)
+                    .overlay(alignment: .bottomTrailing) {
+                      if name == current {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .tint).font(.body)
+                          .offset(x: 4, y: 4)
+                      }
+                    }
+                  Text(name.capitalized).font(.caption).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityElement(children: .combine)
+              .accessibilityAddTraits(name == current ? .isSelected : [])
+            }
+          }
+          HStack {
+            TextField("New category, e.g. health", text: $newName)
+              .textFieldStyle(.roundedBorder)
+              .onSubmit(addNew)
+            Button("Add", action: addNew).disabled(cleaned.isEmpty)
+          }
+        }
+        .padding()
+      }
+      .navigationTitle(PaymentActions.name(push))
+      #if os(iOS)
+      .navigationBarTitleDisplayMode(.inline)
+      #endif
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+    }
+    .environment(\.categoryLooks, feed.looks)
+    .presentationDetents([.medium, .large])
+    #if os(macOS)
+    .frame(minWidth: 420, minHeight: 360)
+    #endif
+  }
+
+  private var cleaned: String { newName.trimmingCharacters(in: .whitespaces).lowercased() }
+
+  private func addNew() {
+    guard !cleaned.isEmpty else { return }
+    pick(cleaned)
+  }
+
+  private func pick(_ name: String) {
+    feed.setCategory(name, of: push, everyPayment: every)
+    dismiss()
+  }
+}

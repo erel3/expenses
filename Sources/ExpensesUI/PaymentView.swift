@@ -64,8 +64,7 @@ struct PaymentView: View {
   let now: Date
   let calendar: Calendar
   @Environment(\.dismiss) private var dismiss
-  /// The payment a new category is being typed for.
-  @State private var naming: Push?
+  @State private var picking = false
   @State private var fixing: Push?
   @State private var deleting: Push?
   @State private var dropping: Subscription?
@@ -116,7 +115,7 @@ struct PaymentView: View {
       if canChange {
         ToolbarItem(placement: .primaryAction) {
           Menu {
-            PaymentActions(feed: feed, push: push, naming: $naming, fixing: $fixing, deleting: $deleting, dropping: $dropping)
+            PaymentActions(feed: feed, push: push, naming: .constant(nil), fixing: $fixing, deleting: $deleting, dropping: $dropping)
           } label: {
             Label("Change", systemImage: "ellipsis")
           }
@@ -124,7 +123,6 @@ struct PaymentView: View {
       }
     }
     .sensoryFeedback(.success, trigger: push.shownCategory)
-    .newCategoryAlert($naming, feed: feed)
     .fixAmountAlert($fixing, feed: feed)
     .deleteConfirmation($deleting, feed: feed)
     .notSubscriptionConfirmation($dropping, feed: feed)
@@ -162,31 +160,25 @@ struct PaymentView: View {
     .padding(.vertical, 4)
   }
 
-  /// The category as one row: a menu to change it for this payment or for the whole shop.
+  /// The category as one row; a tap opens the grid (this payment, or every payment of the shop).
   @ViewBuilder
   private func category(_ push: Push, key: String?) -> some View {
     let current = push.shownCategory
     let shown = Label(current.capitalized, systemImage: CategoryStyle(current, look: feed.looks[current]).symbol)
     if canChange, push.amount != nil {
-      Menu {
-        Menu("This Payment") { categoryChoices(current) { feed.setCategory($0, of: push, everyPayment: false) } }
-        if key != nil {
-          Menu("Every Payment of This Shop") { categoryChoices(current) { feed.setCategory($0, of: push, everyPayment: true) } }
+      Button { picking = true } label: {
+        LabeledContent("Category") {
+          HStack(spacing: 6) {
+            shown
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+          }
         }
-        Button("New Category…", systemImage: "plus") { naming = push }
-      } label: {
-        LabeledContent("Category") { shown }
+        .contentShape(Rectangle())
       }
+      .buttonStyle(.plain)
+      .sheet(isPresented: $picking) { CategoryGrid(feed: feed, push: push) }
     } else {
       LabeledContent("Category") { shown }
-    }
-  }
-
-  private func categoryChoices(_ current: String, pick: @escaping (String) -> Void) -> some View {
-    ForEach(feed.categories, id: \.self) { name in
-      Button { pick(name) } label: {
-        Label(name.capitalized, systemImage: name == current ? "checkmark" : CategoryStyle(name, look: feed.looks[name]).symbol)
-      }
     }
   }
 

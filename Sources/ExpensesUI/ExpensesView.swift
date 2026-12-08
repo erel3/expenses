@@ -10,26 +10,12 @@ public struct ExpensesView<Settings: View>: View {
   let calendar: Calendar
   /// The app's own settings rows (import statements, open at login, updates), as Form sections.
   let settings: Settings
-  @State private var month: Month
-  @State private var category: String?
   @State private var adding = false
   @State private var tab: Page
-  @State private var showHidden = false
-  /// Search over every month: shops and payments (the Payments tab's search field).
-  @State private var query = ""
   /// The subscription whose payments are open.
   @State private var history: Subscription?
   /// A subscription about to be marked "not a subscription", waiting for its confirmation.
   @State private var droppingSubscription: Subscription?
-  /// Search shows the 20 shops that spent most until asked for all.
-  @State private var allShops = false
-  /// The payment a new category is being typed for (a row's long press).
-  @State private var naming: Push?
-  /// The payment whose amount is being corrected.
-  @State private var fixing: Push?
-  @State private var deleting: Push?
-  /// A payment's subscription about to be dropped from its long press, waiting for confirmation.
-  @State private var droppingFromPayment: Subscription?
 
   enum Page { case payments, categories, subscriptions, notifications, settings }
 
@@ -43,29 +29,12 @@ public struct ExpensesView<Settings: View>: View {
     self.now = now
     self.calendar = calendar
     self.settings = settings()
-    _month = State(initialValue: Month(now, calendar: calendar))
   }
 
   public var body: some View {
     TabView(selection: $tab) {
       Tab("Payments", systemImage: "creditcard", value: Page.payments) {
-        NavigationStack {
-          Group {
-            if query.trimmingCharacters(in: .whitespaces).isEmpty { payments } else { searchResults }
-          }
-            .searchable(text: $query, prompt: "Shops, categories, amounts")
-            .onChange(of: query) { allShops = false }
-            .navigationTitle("Payments")
-            .toolbar {
-              if let add = feed.add {
-                ToolbarItem(placement: .primaryAction) {
-                  Button { adding = true } label: { Label("Add Expense", systemImage: "plus") }
-                    .keyboardShortcut("n")
-                    .sheet(isPresented: $adding) { AddExpenseView(categories: feed.categories, save: add) }
-                }
-              }
-            }
-        }
+        PaymentsTab(feed: feed, now: now, calendar: calendar, adding: $adding) { tab = .settings }
       }
       Tab("Categories", systemImage: "chart.pie", value: Page.categories) {
         NavigationStack { CategoriesView(feed: feed, now: now, calendar: calendar).problemBanner(feed) }
@@ -136,230 +105,6 @@ public struct ExpensesView<Settings: View>: View {
     #if os(iOS)
     .tabBarMinimizeBehavior(.onScrollDown)
     #endif
-  }
-
-  // MARK: Payments
-
-  /// One list for the whole tab, the month header and category chips included: on the iPhone a
-  /// pull anywhere is the one refresh, and nothing scrolls on its own (the chips once sat in their
-  /// own scroll view, which iOS gave a second pull-to-refresh and let drag every way).
-  private var payments: some View {
-    let monthPushes = feed.pushes(in: month, calendar: calendar)
-    let inMonth = Ledger.payments(monthPushes)
-    let totals = Ledger.byCategory(inMonth)
-    let hiddenInMonth = Ledger.payments(monthPushes, includingHidden: true)
-      .filter(\.isHidden)
-    // Salary, own moves: in the list, greyed, out of every total (owner: "shown in whole list").
-    let greyed = Ledger.notSpending(monthPushes)
-    let listed = (showHidden ? (inMonth + hiddenInMonth) : inMonth) + (category == nil ? greyed : [])
-    let shown = category.map { picked in listed.filter { $0.shownCategory == picked } } ?? listed
-    return List {
-      Section {
-        VStack(alignment: .leading, spacing: 12) {
-          HStack(alignment: .firstTextBaseline) {
-            MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
-            Spacer()
-            let total = Ledger.total(shown)
-            Text(Money.text(total)).font(.title.bold().monospacedDigit())
-              .contentTransition(.numericText(value: total))
-              .animation(.snappy, value: total)
-          }
-          if let pace = pace(Ledger.total(category.map { picked in inMonth.filter { $0.shownCategory == picked } } ?? inMonth)) {
-            Text(pace).font(.caption).foregroundStyle(.secondary)
-          }
-          FlowLayout(spacing: 8) {
-            ForEach(totals, id: \.category) { total in chip(total) }
-          }
-          if !hiddenInMonth.isEmpty {
-            Toggle("Show hidden (\(hiddenInMonth.count))", isOn: $showHidden)
-              .font(.caption)
-              .foregroundStyle(.secondary)
-          }
-          status
-          if feed.isSample { SampleBanner(feed: feed) }
-          // What waits for the owner: new shops to sort, the own-card question. The month going on only.
-          if month == Month(now, calendar: calendar) { ToReview(feed: feed, now: now, calendar: calendar) }
-        }
-        .listRowSeparator(.hidden)
-      }
-      if shown.isEmpty, feed.isReading, feed.pushes.isEmpty {
-        // The first read, nothing cached yet: seconds on an iPhone.
-        ProgressView("Reading payments…").frame(maxWidth: .infinity).padding(.vertical, 40).listRowSeparator(.hidden)
-      } else if feed.pushes.isEmpty, !feed.isSample {
-        // A new install: what to do, not a month with nothing in it.
-        ContentUnavailableView {
-          Label("No payments yet", systemImage: "creditcard")
-        } description: {
-          Text("Payments show up here once your bank's notifications are captured or a statement is imported (Settings).")
-        } actions: {
-          if feed.add != nil { Button("Add Expense") { adding = true } }
-          Button("Open Settings") { tab = .settings }
-        }
-        .listRowSeparator(.hidden)
-      } else if shown.isEmpty {
-        ContentUnavailableView("No payments", systemImage: "creditcard",
-                               description: Text("Nothing was spent in \(Dates.monthName(month, calendar: calendar)) yet."))
-          .listRowSeparator(.hidden)
-      }
-      ForEach(Ledger.byDay(shown, calendar: calendar), id: \.start) { day in
-        Section {
-          // Identified by the payment's id: offsets repeat from one day section to the next, and List
-          // then reused another day's row (seen in the render test); the whole value changes with a
-          // correction, which took the row out and closed the payment open from it.
-          // A tap opens the payment (category, its shop, corrections); the long press stays a shortcut.
-          ForEach(day.payments, id: \.rowKey) { push in
-            NavigationLink {
-              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
-            } label: {
-              row(push)
-            }
-            .contextMenu {
-              PaymentActions(feed: feed, push: push, categories: true, naming: $naming, fixing: $fixing,
-                             deleting: $deleting, dropping: $droppingFromPayment)
-            }
-          }
-        } header: {
-          HStack {
-            Text(Dates.day(day.start, now: now, calendar: calendar))
-            Spacer()
-            Text(Money.text(day.value)).monospacedDigit()
-          }
-        }
-      }
-    }
-    .listStyle(.inset)
-    .onChange(of: month) { category = nil }
-    .sensoryFeedback(.selection, trigger: month)
-    .sensoryFeedback(.selection, trigger: category)
-    .newCategoryAlert($naming, feed: feed)
-    .fixAmountAlert($fixing, feed: feed)
-    .deleteConfirmation($deleting, feed: feed)
-    .notSubscriptionConfirmation($droppingFromPayment, feed: feed)
-  }
-
-  /// "12% less than by this day last month" for the month going on; a past month against the
-  /// whole month before it. The category picked counts on both sides; nothing when either is 0.
-  private func pace(_ spent: Double) -> String? {
-    let current = Month(now, calendar: calendar)
-    guard month <= current else { return nil }
-    var before = Ledger.payments(feed.pushes(in: month.previous, calendar: calendar))
-    if let category { before = before.filter { $0.shownCategory == category } }
-    let ongoing = month == current
-    if ongoing {
-      let day = calendar.component(.day, from: now)
-      before = before.filter { $0.date.map { calendar.component(.day, from: $0) <= day } ?? false }
-    }
-    let then = Ledger.total(before)
-    guard then > 0, spent > 0 else { return nil }
-    let change = spent / then - 1
-    let than = ongoing ? "by this day last month" : "in \(Dates.shortMonth(month.previous, calendar: calendar))"
-    guard abs(change) >= 0.01 else { return "About the same as \(than)" }
-    let percent = abs(change).formatted(.percent.precision(.fractionLength(0)))
-    return "\(percent) \(change < 0 ? "less" : "more") than \(than)"
-  }
-
-  /// What the search field found in every month: shops first (each opens its payments), then
-  /// payments newest first with their day.
-  private var searchResults: some View {
-    let found = feed.search(query)
-    return List {
-      if found.shops.isEmpty, found.payments.isEmpty {
-        ContentUnavailableView.search(text: query).listRowSeparator(.hidden)
-      }
-      if !found.shops.isEmpty {
-        Section {
-          ForEach(allShops ? found.shops : Array(found.shops.prefix(20))) { shop in
-            NavigationLink {
-              ShopView(feed: feed, key: shop.key, now: now, calendar: calendar)
-            } label: {
-              VStack(alignment: .leading, spacing: 2) {
-                Text(shop.name)
-                Text("\(shop.count) payment\(shop.count == 1 ? "" : "s") · \(Money.text(shop.total))")
-                  .font(.caption).foregroundStyle(.secondary)
-              }
-            }
-          }
-          if !allShops, found.shops.count > 20 {
-            Button("Show All \(found.shops.count) Shops") { allShops = true }
-          }
-        } header: {
-          Text("Shops")
-        }
-      }
-      if !found.payments.isEmpty {
-        Section {
-          ForEach(found.payments, id: \.rowKey) { push in
-            NavigationLink {
-              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
-            } label: {
-              VStack(alignment: .leading, spacing: 2) {
-                row(push)
-                if let date = push.date {
-                  // Any year: the day with its year.
-                  Text(date.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()))
-                    .font(.caption2).foregroundStyle(.secondary)
-                }
-              }
-            }
-          }
-        } header: {
-          Text("Payments")
-        } footer: {
-          if found.payments.count >= 200 { Text("The newest 200: type more to narrow it down.") }
-        }
-      }
-    }
-    .listStyle(.inset)
-  }
-
-  private func chip(_ total: CategoryTotal) -> some View {
-    let picked = category == total.category
-    return Button {
-      withAnimation(.snappy) { category = picked ? nil : total.category }
-    } label: {
-      HStack(spacing: 6) {
-        CategoryIcon(category: total.category, size: 18)
-        Text(total.category.capitalized)
-        Text(Money.text(total.value)).monospacedDigit().foregroundStyle(.secondary)
-      }
-      .padding(.horizontal, 10)
-      .padding(.vertical, 5)
-      .background(Capsule().fill(picked ? CategoryStyle(total.category, look: feed.looks[total.category]).color.opacity(0.25) : Color.secondary.opacity(0.1)))
-      .overlay(Capsule().strokeBorder(picked ? CategoryStyle(total.category, look: feed.looks[total.category]).color : .clear))
-    }
-    .buttonStyle(.plain)
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(picked ? .isSelected : [])
-  }
-
-  private func row(_ push: Push) -> some View {
-    HStack(spacing: 10) {
-      CategoryIcon(category: push.shownCategory)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(push.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? push.title).lineLimit(1)
-        Text(PaymentView.source(push, calendar: calendar)).font(.caption).foregroundStyle(.secondary)
-      }
-      Spacer()
-      VStack(alignment: .trailing, spacing: 2) {
-        HStack(spacing: 4) {
-          if push.isEdited {
-            Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary).help("Corrected in the app")
-              .accessibilityLabel("Corrected")
-          }
-          Text(push.isMoneyIn ? "+" + Money.text(push.value ?? 0) : Money.text(push.value ?? 0)).monospacedDigit()
-            .strikethrough(push.isHidden)
-            .foregroundStyle((push.value ?? 0) < 0 || push.kind == "income" ? .green : .primary)
-            // Green is not read aloud: a refund says so.
-            .accessibilityLabel((push.value ?? 0) < 0 ? "Refund \(Money.text(-(push.value ?? 0)))" : Money.text(push.value ?? 0))
-        }
-        if let original = Money.original(push) {
-          Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        }
-      }
-    }
-    .padding(.vertical, 2)
-    .opacity(push.isHidden || push.isNotSpending ? 0.45 : 1)
-    .contentShape(Rectangle())
   }
 
   // MARK: Subscriptions
@@ -446,20 +191,6 @@ public struct ExpensesView<Settings: View>: View {
     }
   }
 
-  private var status: some View {
-    Group {
-      if let problem = feed.problem {
-        Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-      } else if feed.isReading {
-        Label("Reading…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
-          .symbolEffect(.rotate, isActive: feed.isReading)
-      } else if let updated = feed.updated {
-        Text("Read \(updated.formatted(date: .omitted, time: .shortened)) · \(feed.paymentCount) payments")
-          .foregroundStyle(.secondary)
-      }
-    }
-    .font(.caption)
-  }
 }
 
 extension View {
