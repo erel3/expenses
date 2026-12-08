@@ -23,6 +23,8 @@ final class PerfTests: XCTestCase {
     if let dump = environment["EXPENSES_PERF_DUMP"] {
       for (name, text) in history.files { try text.write(to: URL(filePath: dump).appending(path: name), atomically: true, encoding: .utf8) }
     }
+    let parsed = await time("full reparse (Swift)") { Reparse.reparse(history.data, edits: history.editsText) }
+    print("PERF Swift entries \(parsed.entries.count)")
     let loaded = Loaded(data: history.data, edits: history.editsText)
     let reader = try await Task.detached { Reader(parser: try Parser(script: String(contentsOf: Self.parseJS, encoding: .utf8))) }.value
     let reading = try await time("full reparse (JavaScriptCore)") { try await reader.read(loaded) }

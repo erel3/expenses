@@ -12,6 +12,15 @@ public struct MergeNote: Codable, Hashable, Sendable {
   /// The statement row it went into.
   public let row: String?
 
+  public init(event: String, time: String?, app: String?, merchant: String?, value: Double?, row: String?) {
+    self.event = event
+    self.time = time
+    self.app = app
+    self.merchant = merchant
+    self.value = value
+    self.row = row
+  }
+
   public enum Kind: CaseIterable, Sendable {
     case folded, typedFolded, dropped, keptAtEdge, replaced
   }

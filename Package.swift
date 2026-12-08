@@ -13,8 +13,11 @@ let package = Package(
     .executable(name: "ExpensesWidget", targets: ["ExpensesWidget"])
   ],
   targets: [
+    // What a notification, a typed payment or a statement row says: the rules, the statement
+    // readers, the merge, corrections, subscriptions. Pure: text in, values out (parse.js ported).
+    .target(name: "ExpensesParser", path: "Sources/ExpensesParser", swiftSettings: swift6),
     // Payments, the JavaScriptCore bridge to expenses-capture's parse.js, sums, the widget's store.
-    .target(name: "ExpensesCore", path: "Sources/ExpensesCore", swiftSettings: swift6),
+    .target(name: "ExpensesCore", dependencies: ["ExpensesParser"], path: "Sources/ExpensesCore", swiftSettings: swift6),
     // Views the app and the widget share.
     .target(name: "ExpensesUI", dependencies: ["ExpensesCore"], path: "Sources/ExpensesUI", swiftSettings: swift6),
     // The background app; `just app` wraps it and the widget into dist/Expenses.app.
@@ -36,6 +39,14 @@ let package = Package(
     ),
     // Made-up histories of any size for the perf and property tests (no real data).
     .target(name: "ExpensesTesting", path: "Tests/ExpensesTesting", swiftSettings: swift6),
+    // Golden/: parse.js's recorded answers (record.mjs) the Swift parser is held to.
+    .testTarget(
+      name: "ExpensesParserTests",
+      dependencies: ["ExpensesParser", "ExpensesTesting"],
+      path: "Tests/ExpensesParserTests",
+      exclude: ["Golden"],
+      swiftSettings: swift6
+    ),
     .testTarget(name: "ExpensesCoreTests", dependencies: ["ExpensesCore", "ExpensesTesting"], path: "Tests/ExpensesCoreTests", swiftSettings: swift6),
     .testTarget(name: "ExpensesUITests", dependencies: ["ExpensesUI", "ExpensesTesting"], path: "Tests/ExpensesUITests", swiftSettings: swift6)
   ]

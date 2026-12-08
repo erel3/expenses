@@ -74,7 +74,8 @@ final class StatementImportTests: XCTestCase {
   }
 
   /// `EXPENSES_STATEMENTS=/dir just test`: every statement PDF in the folder (the owner's real ones,
-  /// never in the repo) read as an import reads it; nothing is written.
+  /// never in the repo) read as an import reads it, by parse.js and by the Swift parser; nothing
+  /// is written.
   func testRealStatementsInAFolderAllRead() throws {
     guard let path = ProcessInfo.processInfo.environment["EXPENSES_STATEMENTS"] else { throw XCTSkip("EXPENSES_STATEMENTS not set") }
     let parser = try Parser(script: String(contentsOf: Fixtures.parseJS, encoding: .utf8))
@@ -83,8 +84,11 @@ final class StatementImportTests: XCTestCase {
     XCTAssertFalse(pdfs.isEmpty)
     for pdf in pdfs {
       do {
-        let lines = try parser.parseStatement(StatementImport.text(of: pdf))
+        let text = try StatementImport.text(of: pdf)
+        let lines = try parser.parseStatement(text)
         print("\(pdf.lastPathComponent): \(lines.first ?? ""), \(lines.count - 1) rows")
+        // The Swift parser reads every line the same (architecture v2: parse.js retires).
+        XCTAssertEqual(try Statements.parse(text), lines.compactMap { JSON.parse($0) }, pdf.lastPathComponent)
       } catch {
         XCTFail("\(pdf.lastPathComponent): \(error)")
       }

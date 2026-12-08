@@ -1,0 +1,356 @@
+import Foundation
+
+/// Every data file's lines -> the payments and notifications the apps list: repeats dropped,
+/// statements folded in, corrections applied.
+public enum Reparse {
+  /// The automation sometimes runs twice for one push (2026-11-23: a Freedom debit and its
+  /// cashback landed twice, a second apart, every field the same but `time`). A real second payment
+  /// changes the balance the body prints, so the same app, title, subtitle and body within a minute
+  /// is the same push.
+  static let samePushMs: Double = 60000
+
+  public struct Result: Sendable {
+    /// Oldest first, unreadable lines last.
+    public var entries: [Entry]
+    /// What the statement merge did (folds, drops, edge keeps, replaced rows).
+    public var report: [MergeNote]
+    /// What delete corrections took out (Recently Deleted).
+    public var deleted: [Entry]
+  }
+
+  /// A line of a data file with its place among them (what ownRows says about it).
+  struct Line {
+    let fields: [String: JSON]
+    let index: Int
+    subscript(key: String) -> JSON? { fields[key] }
+    var app: String? { fields["app"]?.string }
+    var isStatementRow: Bool { Entry.statementApps[fields["app"].template] != nil }
+    var statement: String? { fields["statement"]?.string }
+  }
+
+  struct Lines {
+    var lines: [Line] = []
+    var unreadable: [Entry] = []
+    var statements: [Header] = []
+  }
+
+  /// Every line of the data files: pushes and statement rows, statement headers, lines that are
+  /// no JSON (kept as "unreadable line", never dropped or fatal). Probe lines (a hand run asking the
+  /// write permission) and security codes a Don't save rule covers are no push.
+  static func lines(_ text: String, rules: RuleSet) -> Lines {
+    var out = Lines()
+    for line in JS.split(text) {
+      let line = String(line)
+      if JS.trim(line).isEmpty { continue }
+      guard let value = JSON.parse(line) else {
+        var entry = Entry(time: "", app: "", title: "unreadable line", body: line)
+        entry.error = "SyntaxError: not JSON"
+        entry.id = Entry.pushID(time: "", app: "", title: "", body: line, seq: nil)
+        out.unreadable.append(entry)
+        continue
+      }
+      guard let fields = value.object, !fields["probe"].truthy else { continue }
+      if fields["app"].truthy,
+         !Rules.allowed(Note(app: fields["app"].orFalsy, title: fields["title"].orFalsy, body: fields["body"].orFalsy), rules) {
+        continue
+      }
+      if fields["statement"].truthy, !fields["app"].truthy {
+        out.statements.append(Header(fields))
+        continue
+      }
+      out.lines.append(Line(fields: fields, index: out.lines.count))
+    }
+    return out
+  }
+
+  /// Every data file's text joined (JSON Lines), every edits file's, every rules file's -> every
+  /// push and statement row, oldest first, read by the rules in force with the corrections applied.
+  /// `rates`: monthly rates against the tenge ({"2026-03": {"usd": 0.00195}}), for Freedom statement
+  /// payments in another currency.
+  public static func reparse(_ text: String, edits editsText: String = "", rules rulesText: String = "",
+                             rates: [String: [String: Double]] = [:], now: Date = Date()) -> Result {
+    reparse(text, edits: Edits(editsText), rules: Rules.active(rulesText), rates: rates, now: now)
+  }
+
+  static func reparse(_ text: String, edits: Edits, rules: RuleSet, rates: [String: [String: Double]], now: Date) -> Result {
+    var report: [MergeNote] = []
+    // Every line first, then in time order: the files are read one after another, and the repeat
+    // rule must meet each push after the earlier ones (2026-11-25: a manual entry vanished behind a
+    // later identical one).
+    let read = lines(text, rules: rules)
+    var sameRows: [Int: [String]] = [:]
+    let rows = JS.sorted(ownRows(read.lines, read.statements, &report, &sameRows), by: { JSTime.at($0["time"]) })
+    var seen: [String: Double] = [:]
+    var ids: Set<String> = []
+    var list: [Entry] = []
+    for line in rows {
+      let id = Entry.pushID(line.fields)
+      // The same line twice (time included) is one push, wherever it sits.
+      guard ids.insert(id).inserted else { continue }
+      // Only a bank push can arrive twice: a typed entry is typed on purpose, and every statement
+      // row is a payment (two identical coffees on one day carry the same noon time).
+      if line.app != "Manual", !line.isStatementRow {
+        let key = ["app", "title", "subtitle", "body"].map { Self.repeatKey(line[$0]) }.joined(separator: "\u{0}")
+        let at = JSTime.at(line["time"])
+        let before = seen[key]
+        seen[key] = at
+        if let before, at - before < samePushMs { continue }
+      }
+      var entry = Entry.parse(line.fields, now: now, rules: rules)
+      entry.id = id
+      entry.aliases = sameRows[line.index]
+      list.append(entry)
+    }
+    foreignInTenge(&list)
+    var folded = mergeStatements(list, read.statements, &report)
+    freedomTenge(&folded, read.statements, read.lines, rates: rates, now: now)
+    var kept: [Entry] = []
+    var deleted: [Entry] = []
+    for var entry in folded {
+      edits.apply(&entry)
+      let at = ([entry.id].compactMap { $0 } + (entry.aliases ?? [])).lazy.compactMap { edits.deleted[$0] }.first
+      if let at {
+        entry.deletedAt = JSTime.isoString(at)
+        deleted.append(entry)
+      } else {
+        kept.append(entry)
+      }
+    }
+    return Result(entries: kept + read.unreadable, report: report, deleted: deleted)
+  }
+
+  /// Every push as captured (bank pushes and typed entries, the same line once; no statement rows),
+  /// read, with the id `reparse` gives it, newest first: the Notifications list, each marked by
+  /// whether `reparse` used it.
+  public static func captured(_ text: String, rules rulesText: String = "", edits editsText: String = "", now: Date = Date()) -> [Entry] {
+    captured(text, rules: Rules.active(rulesText), deleted: Edits(editsText).deleted, now: now)
+  }
+
+  static func captured(_ text: String, rules: RuleSet, deleted: [String: Double], now: Date) -> [Entry] {
+    let read = lines(text, rules: rules)
+    var ids: Set<String> = []
+    var out: [Entry] = []
+    for line in read.lines where !line.isStatementRow {
+      let id = Entry.pushID(line.fields)
+      guard deleted[id] == nil, ids.insert(id).inserted else { continue }
+      var entry = Entry.parse(line.fields, now: now, rules: rules)
+      entry.id = id
+      out.append(entry)
+    }
+    return JS.sorted(out, by: { -$0.at }) + read.unreadable
+  }
+
+  /// One data file of this install without the lines it may drop for good: a deleted line once the
+  /// undo time (`keepMs`) is over, and a line a BUILT-IN Don't save rule covers (a security code
+  /// captured before its rule). An own Don't save rule never purges: a mistaken one must not erase
+  /// history. Every other line stays byte for byte, torn and unreadable ones too. `removed` 0
+  /// means: leave the file alone.
+  public static func purge(_ fileText: String, edits editsText: String, nowMs: Double, keepMs: Double) -> (text: String, removed: Int) {
+    let deleted = Edits(editsText).deleted
+    let codes = RuleSet(BuiltInRules.all.filter { $0.kind == "dont-save" })
+    var kept: [String] = []
+    var removed = 0
+    for line in JS.split(fileText).map(String.init) where !JS.trim(line).isEmpty {
+      if let fields = JSON.parse(line)?.object, fields["app"].truthy {
+        let at = deleted[Entry.pushID(fields)]
+        let code = !Rules.allowed(Note(app: fields["app"].orEmpty, title: fields["title"].orFalsy, body: fields["body"].orFalsy), codes)
+        if code || (at.map { $0 <= nowMs - keepMs } ?? false) {
+          removed += 1
+          continue
+        }
+      }
+      kept.append(line)
+    }
+    return (kept.isEmpty ? "" : kept.joined(separator: "\n") + "\n", removed)
+  }
+
+  /// What a rule would do to everything captured: the notifications it would read (the first 50,
+  /// newest first, with what it reads from each), and the spending it would move, by month.
+  public static func preview(_ rule: Rule, data text: String, edits editsText: String, rules rulesText: String, now: Date = Date()) -> RulePreview {
+    let before = Rules.active(rulesText)
+    let after = Rules.active(rulesText, adding: rule)
+    let mine = after.active.firstIndex { $0.rule.id == rule.id }
+    var taken: [RulePreview.Taken] = []
+    for entry in captured(text, rules: before, deleted: [:], now: now) {
+      if entry.app == "Manual" || entry.isStatementRow || !Rules.matches(rule, entry.note) { continue }
+      if after.ruleFor(entry.note) != mine { continue }
+      let read = Entry.parse(entry.received, now: now, rules: after)
+      taken.append(RulePreview.Taken(id: entry.id, time: entry.time, title: entry.title, body: entry.body, amount: read.amount,
+                                     value: read.kzt, merchant: read.merchant, kind: read.kind, error: read.error))
+    }
+    let byMonth = { (entries: [Entry]) -> [String: (value: Double, count: Int)] in
+      var out: [String: (value: Double, count: Int)] = [:]
+      for entry in entries where entry.amount != nil && (entry.kind ?? "").isEmpty && entry.hidden != true && entry.error == nil {
+        let month = JS.slice(entry.time, 0, 7)
+        out[month, default: (0, 0)].value += entry.kzt ?? 0
+        out[month, default: (0, 0)].count += 1
+      }
+      return out
+    }
+    let was = byMonth(reparse(text, edits: Edits(editsText), rules: before, rates: [:], now: now).entries)
+    let will = byMonth(reparse(text, edits: Edits(editsText), rules: after, rates: [:], now: now).entries)
+    let months = JS.sorted(Array(Set(was.keys).union(will.keys))).reversed().compactMap { month -> RulePreview.Month? in
+      let value = JS.round2((will[month]?.value ?? 0) - (was[month]?.value ?? 0))
+      let count = (will[month]?.count ?? 0) - (was[month]?.count ?? 0)
+      return value != 0 || count != 0 ? RulePreview.Month(month: month, value: value, count: count) : nil
+    }
+    return RulePreview(taken: Array(taken.prefix(50)), count: taken.count, months: months)
+  }
+
+  /// Whether a notification may be written at all (Log Payment asks before writing).
+  public static func shouldSave(_ fields: [String: JSON], rules rulesText: String) -> Bool {
+    Rules.allowed(Note(app: fields["app"].orFalsy, title: fields["title"].orFalsy, body: fields["body"].orFalsy), Rules.active(rulesText))
+  }
+
+  /// One field of the repeat rule's key: values that print the same in JSON are the same.
+  private static func repeatKey(_ value: JSON?) -> String {
+    switch value {
+    case .none, .some(.null): "n"
+    case .some(.string(let text)): "s" + text
+    case .some(let other): "j" + other.serialized
+    }
+  }
+
+  // MARK: Statements
+
+  private static let rowAmount = JSRegex(#"^\S+ ([-+]) ?([\d\s,.]+?) (\S+)"#, fixed: ())
+  private static let anySpace = JSRegex(#"\s"#, "g", fixed: ())
+
+  static func rowAccount(_ line: Line) -> String {
+    line["account"].truthy ? line["account"].orEmpty : Entry.statementApps[line["app"].template] ?? "undefined"
+  }
+
+  /// A statement row's payment, in any language: account, day, place in the day, signed amount.
+  static func rowKey(_ line: Line) -> String {
+    let body = line["body"].template
+    let amount = rowAmount.match(body).map { ($0[1] ?? "") + anySpace.replace($0[2] ?? "", with: "", all: true) + ($0[3] ?? "") } ?? body
+    return "\(rowAccount(line))|\(line["date"].template)|\(line["seq"].template)|\(amount)"
+  }
+
+  /// Every day takes its rows from ONE statement: the latest issued that covers it (issued the same
+  /// day, the Russian copy before the Kazakh and English). Two statements overlap, and the bank may
+  /// have changed a row between them: matching rows by id alone would count both versions. The
+  /// same payment in another statement (another language, the same rows issued again) answers to
+  /// the shown row's id (`sameRows`), so a correction made on either copy follows it; rows a later
+  /// statement replaced and does not list the same are reported, never silent.
+  static func ownRows(_ lines: [Line], _ statements: [Header], _ report: inout [MergeNote], _ sameRows: inout [Int: [String]]) -> [Line] {
+    if statements.isEmpty { return lines }
+    var owners: [String: String?] = [:]
+    let languages: [String?] = ["en", "kz", nil]
+    func owner(_ day: String?, _ account: String) -> String? {
+      let key = "\(account)|\(day ?? "undefined")"
+      if let known = owners[key] { return known }
+      let rank = { (header: Header) in
+        "\(header.issued ?? header.to ?? "undefined")|\(header.to ?? "undefined")|\(languages.firstIndex(of: header.language) ?? -1)"
+      }
+      var newest: Header?
+      for header in statements where header.account == account && header.covers(day) {
+        if newest == nil || JS.less(rank(newest!), rank(header)) { newest = header }
+      }
+      owners[key] = newest?.name
+      return newest?.name
+    }
+    func mine(_ line: Line) -> Bool {
+      guard line.isStatementRow, line["statement"].truthy else { return true }
+      let own = owner(line["date"]?.string, rowAccount(line))
+      return own == nil || own == line.statement
+    }
+    let kept = lines.filter(mine)
+    let rowText = { (line: Line) in "\(line["date"].template)|\(line["seq"].template)|\(line["body"].template)" }
+    let listed = Set(kept.filter(\.isStatementRow).map(rowText))
+    var same: [String: Line] = [:]
+    for line in kept where line.isStatementRow && line["statement"].truthy { same[rowKey(line)] = line }
+    for line in lines where !mine(line) {
+      if let shown = same[rowKey(line)] {
+        let id = Entry.pushID(line.fields)
+        if id != Entry.pushID(shown.fields) { sameRows[shown.index, default: []].append(id) }
+        continue
+      }
+      if !listed.contains(rowText(line)) {
+        report.append(MergeNote(event: "statement row replaced by a later statement", time: line["time"]?.string, app: line.app,
+                                merchant: line["body"].template.replacingOccurrences(of: "\n", with: " "), value: nil, row: nil))
+      }
+    }
+    return kept
+  }
+
+  private static let balance = JSRegex(#"Доступно:?\s*([\d\s]+(?:,\d+)?)\s*(?:₸|KZT)"#, fixed: ())
+
+  /// A Freedom payment in another currency prints no tenge ("Покупка Aws emea", "-125,74 $"), but
+  /// every Freedom push prints the balance after it: the balance before (the previous Freedom push,
+  /// within a day) minus the one after is what it cost. An operation that sent no push (deposit
+  /// interest) would spoil the difference, so it is trusted only within 3% of the rate the bank
+  /// gave for that currency within a week (Kaspi prints "9,90 $ (4 554,59 ₸)"); otherwise the amount
+  /// is converted at that rate. Neither known: no tenge.
+  static func foreignInTenge(_ list: inout [Entry]) {
+    let rates = list.filter { ($0.currency ?? "₸") != "₸" && ($0.amount ?? 0) != 0 && !($0.amount ?? 0).isNaN && ($0.kzt ?? 0) != 0 && !($0.kzt ?? 0).isNaN }
+    func rate(_ entry: Entry) -> Double? {
+      let near = rates.filter { $0.currency == entry.currency && abs($0.at - entry.at) <= 7 * JSTime.day }
+      return JS.sorted(near) { abs($0.at - entry.at) - abs($1.at - entry.at) }.first.map { abs($0.kzt! / $0.amount!) }
+    }
+    var before: (at: Double, value: Double)?
+    for index in list.indices where list[index].app == "Freedom" {
+      let entry = list[index]
+      let after = balance.match(entry.body)?[1].map(Money.number)
+      if let amount = entry.amount, amount != 0, !amount.isNaN, (entry.currency ?? "₸") != "₸", entry.currency != "", entry.kzt == nil,
+         let known = rate(entry), known != 0, !known.isNaN {
+        let spent = before.flatMap { before in after.flatMap { entry.at - before.at <= JSTime.day ? JS.round2(before.value - $0) : nil } }
+        if let spent, JS.sign(spent) == JS.sign(amount), abs(abs(spent / amount) - known) <= 0.03 * known {
+          list[index].kzt = spent
+        } else {
+          list[index].kzt = JS.round2(amount * known)
+        }
+      }
+      if let after { before = (entry.at, after) }
+    }
+  }
+
+  private static let currencyCodes = ["$": "usd", "€": "eur", "₽": "rub", "¥": "cny", "₺": "try", "£": "gbp"]
+
+  /// A Freedom statement row in another currency has no tenge (owner, 2026-12-08: the push's,
+  /// else the month's rate, scaled). The statement says what all of them cost in tenge per
+  /// operation (`foreign`): the rows a push lent its tenge keep it, the rest share what is left,
+  /// each by its amount at its month's rate (the nearest month's; by the amount alone with no
+  /// rates), so the rows add up to the bank's figure. When another statement shows some of those
+  /// days, the share is unknown: the rows left take the rate alone.
+  static func freedomTenge(_ list: inout [Entry], _ statements: [Header], _ lines: [Line], rates: [String: [String: Double]], now: Date) {
+    let months = JS.sorted(Array(rates.keys))
+    let monthIndex = { (month: String) in JS.number(JS.slice(month, 0, 4)) * 12 + JS.number(JS.slice(month, 5, 7)) }
+    func inTenge(_ entry: Entry) -> Double? {
+      let month = JS.slice(entry.time, 0, 7)
+      let nearest = rates[month] != nil ? month : JS.sorted(months) { abs(monthIndex($0) - monthIndex(month)) - abs(monthIndex($1) - monthIndex(month)) }.first
+      let code = entry.currency.flatMap { currencyCodes[$0] } ?? (entry.currency ?? "undefined").lowercased()
+      guard let nearest, let rate = rates[nearest]?[code], rate > 0 else { return nil }
+      return (entry.amount ?? .nan) / rate
+    }
+    for header in statements {
+      guard let foreign = header.foreign else { continue }
+      for (op, spentValue) in foreign {
+        let spent = Optional(spentValue).numeric
+        let foreignRow = { (entry: Entry) in
+          entry.app == "Freedom statement" && entry.statement == header.name && entry.operation == op && entry.currency != "₸"
+        }
+        let rows = list.indices.filter { foreignRow(list[$0]) && list[$0].amount != nil }
+        let open = rows.filter { list[$0].kzt == nil }
+        if open.isEmpty { continue }
+        let listed = Set(lines.filter { $0.app == "Freedom statement" && $0.statement == header.name }
+          .map { Entry.parse($0.fields, now: now) }.filter(foreignRow).map(\.pushID))
+        let estimates = open.map { inTenge(list[$0]) }
+        if rows.count != listed.count {
+          for (index, estimate) in zip(open, estimates) { if let estimate { list[index].kzt = JS.round2(estimate) } }
+          continue
+        }
+        let rest = spent - rows.reduce(0) { sum, index in sum + (list[index].kzt ?? 0) }
+        let weights = estimates.allSatisfy { $0 != nil } ? estimates.map { $0! } : open.map { list[$0].amount ?? .nan }
+        let total = weights.reduce(0, +)
+        if total == 0 || total.isNaN { continue }
+        var given: Double = 0
+        for (position, index) in open.enumerated() {
+          let value = position == open.count - 1 ? JS.round2(rest - given) : JS.round2(rest * weights[position] / total)
+          list[index].kzt = value
+          given += value
+        }
+      }
+    }
+  }
+}

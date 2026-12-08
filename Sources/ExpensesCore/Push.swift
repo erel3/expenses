@@ -1,3 +1,5 @@
+// The parser's value types (Rule, Subscription, ExpenseCategory, MergeNote…) are the apps' too.
+@_exported import ExpensesParser
 import Foundation
 
 /// One line of payments.json as expenses-capture's `reparseLines` returns it: the push as received

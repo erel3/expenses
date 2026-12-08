@@ -24,19 +24,7 @@ public final class Teacher {
   }
 
   /// An amount in a notification's body: `at` is where it starts (what `suggest` takes).
-  public struct Amount: Decodable, Hashable, Sendable {
-    public let at: Int
-    public let text: String
-    public let value: Double
-    public let currency: String
-
-    public init(at: Int, text: String, value: Double, currency: String) {
-      self.at = at
-      self.text = text
-      self.value = value
-      self.currency = currency
-    }
-  }
+  public typealias Amount = NoteAmount
 
   public enum MerchantPick: Hashable, Sendable {
     case title
@@ -72,32 +60,5 @@ actor Previewer {
   func preview(_ rule: Rule) -> RulePreview? {
     if parser == nil { parser = try? script.map(Parser.init(script:)) ?? Parser() }
     return (try? parser?.previewRule(rule, data: loaded.data, edits: loaded.edits, rules: loaded.rules)) ?? nil
-  }
-}
-
-/// What a rule would do to everything captured (parse.js `previewRule`).
-public struct RulePreview: Decodable, Equatable, Sendable {
-  /// The first 50 notifications it reads, newest first.
-  public let taken: [Taken]
-  public let count: Int
-  /// The months whose spending it changes, newest first.
-  public let months: [Month]
-
-  public struct Taken: Decodable, Hashable, Sendable {
-    public let id: String?
-    public let time: String
-    public let title: String
-    public let body: String
-    public let amount: Double?
-    public let value: Double?
-    public let merchant: String?
-    public let kind: String?
-  }
-
-  public struct Month: Decodable, Hashable, Sendable {
-    /// "2026-12"
-    public let month: String
-    public let value: Double
-    public let count: Int
   }
 }

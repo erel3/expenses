@@ -1,0 +1,17 @@
+# The Swift port of parse.js follows it branch for branch (a byte-level JSON reader, ISO dates,
+# the rules engine, the statement readers): more branches per function than the app's own code
+# allows. String(decoding:) on byte and UTF-16 buffers is deliberate: it never fails and replaces
+# what is invalid, as a JavaScript string would hold it.
+cyclomatic_complexity:
+  warning: 30
+  error: 40
+  ignores_case_statements: true
+function_body_length:
+  warning: 120
+  error: 160
+type_name:
+  min_length: 2
+large_tuple:
+  warning: 3
+disabled_rules:
+  - optional_data_string_conversion

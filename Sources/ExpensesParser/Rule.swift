@@ -1,8 +1,8 @@
 import Foundation
 
 /// A rule that reads one kind of bank notification (parse.js `BUILT_IN_RULES`, or one the owner
-/// made), in the shape parse.js takes. `builtIn`, `enabled` and `reads` come from parse.js
-/// `ruleList` and are never written.
+/// made), in the shape the rules files hold. `builtIn`, `enabled` and `reads` come from `ruleList`
+/// and are never written.
 public struct Rule: Codable, Hashable, Identifiable, Sendable {
   public var id: String
   /// Part of the notification's app name ("Kaspi" for "Kaspi.kz").
@@ -14,6 +14,9 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
   /// "brackets": the tenge in brackets after a foreign amount, "95,88 $ (43 674,30 ₸)".
   public var local: String?
   public var merchant: Merchant?
+  /// The card its notifications are about ("kaspi-gold"): a push folds only into a statement of
+  /// the same account.
+  public var account: String?
   public var example: Example?
   public var builtIn: Bool?
   public var enabled: Bool?
@@ -51,9 +54,10 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
     public var after: String?
     public var start: Bool?
     public var regex: String?
-    public init(after: String? = nil, start: Bool? = nil) {
+    public init(after: String? = nil, start: Bool? = nil, regex: String? = nil) {
       self.after = after
       self.start = start
+      self.regex = regex
     }
   }
 
@@ -84,11 +88,14 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
     public var currency: String?
     public var value: Double?
     public var merchant: String?
-    public init(amount: Double? = nil, currency: String? = nil, value: Double? = nil, merchant: String? = nil) {
+    /// What the example is when it is no payment: "income", "own", "ignore".
+    public var kind: String?
+    public init(amount: Double? = nil, currency: String? = nil, value: Double? = nil, merchant: String? = nil, kind: String? = nil) {
       self.amount = amount
       self.currency = currency
       self.value = value
       self.merchant = merchant
+      self.kind = kind
     }
   }
 
@@ -111,7 +118,7 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
   }
 
   public init(id: String, app: String, kind: String, when: When? = nil, amount: Amount? = nil, local: String? = nil,
-              merchant: Merchant? = nil, example: Example? = nil) {
+              merchant: Merchant? = nil, account: String? = nil, example: Example? = nil) {
     self.id = id
     self.app = app
     self.kind = kind
@@ -119,6 +126,7 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
     self.amount = amount
     self.local = local
     self.merchant = merchant
+    self.account = account
     self.example = example
   }
 
@@ -134,7 +142,7 @@ public struct Rule: Codable, Hashable, Identifiable, Sendable {
   public static func newID() -> String { "own-" + UUID().uuidString.prefix(8).lowercased() }
 
   /// The rule as written: without what `ruleList` added.
-  var stored: Rule {
+  public var stored: Rule {
     var rule = self
     rule.builtIn = nil
     rule.enabled = nil
@@ -168,62 +176,4 @@ public struct Bank: Codable, Hashable, Sendable, Identifiable {
 
   /// Whether notifications of `appName` ("Kaspi.kz") are this bank's, as parse.js matches.
   public func owns(_ appName: String) -> Bool { appName.lowercased().contains(app.lowercased()) }
-}
-
-/// A change to the rules, appended to this install's rules-<device>-<id>.json; parse.js
-/// `readRules` takes the last line per rule id, every device's together.
-public enum RuleChange: Equatable, Sendable {
-  /// An own rule added or changed.
-  case save(Rule)
-  /// Any rule, built-in or own, switched off or on.
-  case enable(id: String, on: Bool)
-  /// An own rule gone.
-  case delete(id: String)
-  /// A bank's built-in rules switched together (`Bank.app`: "Kaspi").
-  case bank(app: String, on: Bool)
-
-  public func line(at date: Date = .now) -> String {
-    let formatter = ISO8601DateFormatter()
-    formatter.timeZone = .current
-    var fields: [String: Any] = ["time": formatter.string(from: date)]
-    switch self {
-    case .save(let rule):
-      let encoder = JSONEncoder()
-      encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-      let data = (try? encoder.encode(rule.stored)) ?? Data()
-      fields["rule"] = (try? JSONSerialization.jsonObject(with: data)) ?? [:]
-    case .enable(let id, let on): fields[on ? "rule-on" : "rule-off"] = id
-    case .delete(let id): fields["rule-delete"] = id
-    case .bank(let app, let on): fields[on ? "app-on" : "app-off"] = app
-    }
-    let data = (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
-    return String(bytes: data, encoding: .utf8) ?? ""
-  }
-
-  public func append(to file: URL, at date: Date = .now) throws {
-    try ICloud.append(line(at: date), to: file)
-  }
-}
-
-/// Own rules as a file to share ("my Jusan rules"): what the user exports from an app's rules and
-/// imports on another install or another person's. Only the rule itself travels: no switch, no
-/// example read, never a notification.
-public enum RuleFile {
-  struct Content: Codable {
-    var expensesRules = 1
-    var rules: [Rule]
-  }
-
-  public static func data(_ rules: [Rule]) -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    return (try? encoder.encode(Content(rules: rules.map(\.stored)))) ?? Data()
-  }
-
-  /// The rules a shared file holds; throws on anything that is not one.
-  public static func rules(in data: Data) throws -> [Rule] {
-    let content = try JSONDecoder().decode(Content.self, from: data)
-    guard content.expensesRules == 1 else { throw LibraryError("This rules file is from a newer Expenses.") }
-    return content.rules.map(\.stored)
-  }
 }
