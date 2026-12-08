@@ -145,7 +145,7 @@ public enum Ledger {
   public static func shops(_ payments: [Push]) -> [Shop] {
     Dictionary(grouping: payments.filter { $0.kind == nil && !($0.recurring ?? "").isEmpty }) { $0.recurring! }
       .map { key, list in
-        Shop(key: key, name: newestFirst(list).first?.merchant ?? key, count: list.count, total: total(list))
+        Shop(key: key, name: newest(list)?.merchant ?? key, count: list.count, total: total(list))
       }
       .sorted { ($0.total, $0.key) > ($1.total, $1.key) }
   }
@@ -158,18 +158,9 @@ public enum Ledger {
 
   /// Search over every month: shops whose name or key holds `text`, most spent first, and payments
   /// whose shop, title or category holds it (or whose amount is the number typed), newest first.
+  /// One search, index made and dropped (the window keeps its index per read: `SearchIndex`).
   public static func search(_ pushes: [Push], _ text: String, limit: Int = 200) -> (shops: [Shop], payments: [Push]) {
-    let query = text.trimmingCharacters(in: .whitespaces).lowercased()
-    guard !query.isEmpty else { return ([], []) }
-    let all = payments(pushes)
-    let digits = query.filter { !$0.isWhitespace }
-    let number = Double(digits.replacingOccurrences(of: ",", with: "."))
-    let found = all.filter { push in
-      [push.merchant, push.title, push.shownCategory].contains { ($0 ?? "").lowercased().contains(query) }
-        || number.map { abs(($0) - abs(push.amount ?? .nan)) < 0.005 || abs($0 - abs(push.value ?? .nan)) < 0.5 } ?? false
-    }
-    let shops = shops(all).filter { $0.name.lowercased().contains(query) || $0.key.lowercased().contains(query) }
-    return (shops, Array(newestFirst(found).prefix(limit)))
+    SearchIndex(pushes).search(text, limit: limit)
   }
 
   /// What was spent each month.
@@ -182,10 +173,22 @@ public enum Ledger {
     newestFirst(payments(pushes).filter { $0.recurring == key && $0.kind == nil })
   }
 
+  /// The newest dated push (the first of the newest when several share its time), else the first.
+  static func newest(_ pushes: [Push]) -> Push? {
+    var best: (push: Push, date: Date)?
+    for push in pushes {
+      guard let date = push.date else { continue }
+      if best == nil || date > best!.date { best = (push, date) }
+    }
+    return best?.push ?? pushes.first
+  }
+
   /// Newest first; undated (unreadable) pushes last, in file order.
   public static func newestFirst(_ pushes: [Push]) -> [Push] {
-    let dated = pushes.filter { $0.date != nil }.sorted { $0.date! > $1.date! }
-    return dated + pushes.filter { $0.date == nil }
+    // Each date read once, and indices sorted, not the pushes (large values, slow to move).
+    let dates = pushes.map(\.date)
+    let dated = pushes.indices.filter { dates[$0] != nil }.sorted { dates[$0]! > dates[$1]! }
+    return dated.map { pushes[$0] } + pushes.indices.filter { dates[$0] == nil }.map { pushes[$0] }
   }
 
   /// Months that have payments, newest first, always including `now`'s.

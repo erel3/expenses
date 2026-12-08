@@ -31,7 +31,10 @@ final class PerfTests: XCTestCase {
     XCTAssertGreaterThan(payments.count, years * 12 * 600, "most notes are payments")
     let feed = Feed()
     await time("feed.show") { feed.show(reading) }
-    await time("search") { _ = Ledger.search(reading.pushes, "magnum") }
+    let index = await time("search index") { SearchIndex(reading.pushes) }
+    await time("search keystroke") { _ = index.search("magnum") }
+    await time("search keystroke, nothing found") { _ = index.search("zzzz") }
+    await time("search keystroke, an amount") { _ = index.search("1500") }
     await time("uncategorized") { _ = Ledger.uncategorized(reading.pushes) }
     await time("month totals") { _ = feed.totals(calendar: .current) }
   }

@@ -1,5 +1,6 @@
 @testable import ExpensesCore
 import Foundation
+import ExpensesTesting
 import XCTest
 
 final class LedgerTests: XCTestCase {
@@ -46,6 +47,26 @@ final class LedgerTests: XCTestCase {
     XCTAssertTrue(Ledger.search(pushes, "  ").payments.isEmpty)
     XCTAssertEqual(Ledger.byMonth(Ledger.payments(pushes), calendar: calendar),
                    [Month(year: 2026, month: 10): 1500, Month(year: 2026, month: 11): 11500])
+  }
+
+  /// The index finds what looking at every payment finds, in the same order, over a made-up year.
+  func testTheSearchIndexFindsWhatAPlainScanFinds() {
+    let history = History(years: 1, notesPerMonth: 300, statementYears: 1, shops: 120, edits: 100)
+    let pushes = Parser().reparse(history.data, edits: history.editsText)
+    let all = Ledger.newestFirst(Ledger.payments(pushes))
+    let index = SearchIndex(pushes)
+    for query in ["magnum", "A", "кофе", "food", "1500", "1 500", "zzz", "other", "  ", "transport"] {
+      let text = query.trimmingCharacters(in: .whitespaces).lowercased()
+      let number = Double(text.filter { !$0.isWhitespace }.replacingOccurrences(of: ",", with: "."))
+      let plain = text.isEmpty ? [] : all.filter { push in
+        [push.merchant, push.title, push.shownCategory].contains { ($0 ?? "").lowercased().contains(text) }
+          || number.map { abs($0 - abs(push.amount ?? .nan)) < 0.005 || abs($0 - abs(push.value ?? .nan)) < 0.5 } ?? false
+      }
+      let found = index.search(query, limit: 50)
+      XCTAssertEqual(found.payments, Array(plain.prefix(50)), query)
+      let shops = text.isEmpty ? [] : Ledger.shops(all).filter { $0.name.lowercased().contains(text) || $0.key.lowercased().contains(text) }
+      XCTAssertEqual(found.shops, shops, query)
+    }
   }
 
   func testMonthTotalCountsRefundsAndForeignInTenge() throws {
