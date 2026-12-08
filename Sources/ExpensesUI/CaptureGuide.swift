@@ -4,8 +4,9 @@ import SwiftUI
 /// The automation, step by step: each page says what to do and shows a drawing of that Shortcuts
 /// screen with the thing to tap outlined (owner 2026-12-08: instructions with a visual of
 /// Shortcuts). Drawn, not screenshots: light and dark follow the phone, nothing personal is in
-/// them, and a changed Shortcuts screen is a few lines here. Pages on the iPhone; one column
-/// elsewhere (render tests).
+/// them, and a changed Shortcuts screen is a few lines here. Drawn from the owner's iOS 27
+/// screenshots (2026-12-08: Library → Automation → +, a trigger with Automation and Notify
+/// switches, Select Variable). Pages on the iPhone; one column elsewhere (render tests).
 struct CaptureGuide: View {
   /// The bank apps the trigger names: the banks switched on.
   let banks: [String]
@@ -18,25 +19,32 @@ struct CaptureGuide: View {
     let picture: Picture
   }
 
-  enum Picture { case automationTab, notificationTrigger, banks, dictionary, logPayment }
+  enum Picture { case library, notificationTrigger, banks, dictionary, logPayment, finished }
 
   var steps: [Step] {
     let apps = banks.isEmpty ? "your bank apps" : ListFormatter.localizedString(byJoining: banks)
     return [
-      Step(title: "Open Shortcuts", text: "Go to the Automation tab and tap +.", picture: .automationTab),
-      Step(title: "When a notification comes", text: "Choose Notification.", picture: .notificationTrigger),
+      Step(title: "Open Automation", text: "In Shortcuts, tap Library, then Automation, then +.", picture: .library),
+      Step(title: "When a notification comes",
+           text: "If Shortcuts asks what the shortcut should do, tap Edit. Search Notification and pick the one "
+             + "under Automation.",
+           picture: .notificationTrigger),
       Step(title: "From your banks",
-           text: "Tap Choose, pick \(apps) (and any other bank app you use), select Run Immediately, "
-             + "then Next and New Blank Automation.",
+           text: "Tap App and pick \(apps) (and any other bank app you use). Tap the arrow next to them: "
+             + "Automation on, Notify off.",
            picture: .banks),
       Step(title: "Add a Dictionary",
-           text: "Search Dictionary and add it. Add four Text items named app, title, subtitle and body. "
-             + "For each value tap it, choose Shortcut Input, then App Name, Title, Subtitle or Body.",
+           text: "Search Dictionary and add it. Add four Text items named app, title, subtitle and body. For each "
+             + "value tap Select Variable, then Notification; tap it again and choose App, Title, Subtitle or Body.",
            picture: .dictionary),
       Step(title: "Add Log Payment",
-           text: "Search Log Payment (Expenses) and add it under the Dictionary. It shows as Log Dictionary; "
-             + "if it shows anything else, tap it and choose Dictionary. Tap Done.",
+           text: "Search Expenses and add Log Payment under the Dictionary: it shows as Log Dictionary. Tap back "
+             + "and it is saved.",
            picture: .logPayment),
+      Step(title: "Finished",
+           text: "It looks like this. In Library → Automation it reads When I get a notification from any of "
+             + "your apps, switched on.",
+           picture: .finished),
     ]
   }
 
@@ -94,150 +102,179 @@ struct CaptureGuide: View {
       Text("Step \(index + 1) of \(steps.count)").font(.caption.bold()).foregroundStyle(.secondary)
       Text(step.title).font(.title2.bold())
       Text(step.text).fixedSize(horizontal: false, vertical: true)
-      picture(step.picture)
-        .padding(14)
-        .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 20).fill(Color.black.opacity(0.88)))
-        .environment(\.colorScheme, .dark) // Shortcuts' editor is dark-looking in both modes here
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Drawing of the Shortcuts screen for this step")
+      ShortcutsDrawing(picture: step.picture, banks: banks)
     }
     .frame(maxWidth: 520, alignment: .leading)
     .frame(maxWidth: .infinity)
   }
+}
 
-  // MARK: The drawings
+/// A drawing of one Shortcuts screen, the thing to tap outlined in orange; `.finished` is the whole
+/// automation as it should end up (also on the capture setup's By Hand tab).
+struct ShortcutsDrawing: View {
+  let picture: CaptureGuide.Picture
+  /// The bank apps the trigger names: the banks switched on.
+  let banks: [String]
+
+  var body: some View {
+    drawing
+      .padding(14)
+      .frame(maxWidth: .infinity)
+      .background(RoundedRectangle(cornerRadius: 20).fill(Color.black.opacity(0.88)))
+      .environment(\.colorScheme, .dark) // Shortcuts' editor is dark-looking in both modes here
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel(picture == .finished ? "Drawing of the finished automation in Shortcuts"
+                                               : "Drawing of the Shortcuts screen for this step")
+  }
 
   @ViewBuilder
-  private func picture(_ picture: Picture) -> some View {
+  private var drawing: some View {
     switch picture {
-    case .automationTab: automationTab
+    case .library: library
     case .notificationTrigger: notificationTrigger
-    case .banks: banksTrigger
-    case .dictionary: dictionary
-    case .logPayment: logPayment
+    case .banks: trigger(outlined: true)
+    case .dictionary:
+      VStack(spacing: 0) {
+        dictionary.outlined()
+        connector
+        log.opacity(0.4)
+      }
+    case .logPayment:
+      VStack(spacing: 0) {
+        Card {
+          HStack(spacing: 10) {
+            ActionIcon(symbol: "book.closed.fill", color: .orange)
+            Text("Dictionary").font(.headline)
+            Spacer()
+            Text("4 items").foregroundStyle(.secondary)
+          }
+        }
+        .opacity(0.4)
+        connector
+        log.outlined()
+      }
+    case .finished:
+      VStack(spacing: 0) {
+        trigger(outlined: false)
+        connector
+        dictionary
+        connector
+        log
+      }
     }
   }
 
-  private var automationTab: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      HStack {
-        Text("Automation").font(.title.bold())
-        Spacer()
-        Image(systemName: "plus").font(.title3.bold()).foregroundStyle(.blue)
-          .frame(width: 40, height: 40).background(Circle().fill(.white.opacity(0.12)))
-          .outlined()
-      }
-      Card { Text("Personal automations show here").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-      HStack {
-        ForEach(["Shortcuts", "Automation", "Gallery"], id: \.self) { tab in
-          Text(tab).font(.caption.bold())
-            .foregroundStyle(tab == "Automation" ? .blue : .secondary)
-            .padding(.vertical, 8).frame(maxWidth: .infinity)
-            .background(Capsule().fill(tab == "Automation" ? .white.opacity(0.12) : .clear))
-            .modifier(OutlinedIf(on: tab == "Automation"))
+  private var library: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Library").font(.title.bold())
+      Card {
+        VStack(spacing: 0) {
+          ForEach([("rectangle.stack", "All Shortcuts"), ("square.and.arrow.up", "Share Sheet"),
+                   ("square.grid.2x2", "Gallery"), ("clock.badge.checkmark", "Automation")], id: \.1) { symbol, name in
+            HStack(spacing: 12) {
+              Image(systemName: symbol).foregroundStyle(.blue).frame(width: 24)
+              Text(name)
+              Spacer()
+              Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 8)
+            .modifier(OutlinedIf(on: name == "Automation"))
+          }
         }
       }
-      .padding(4)
-      .background(Capsule().fill(.white.opacity(0.06)))
+      Image(systemName: "arrow.down").foregroundStyle(.secondary).frame(maxWidth: .infinity)
+      HStack {
+        Text("Automation").font(.title2.bold())
+        Spacer()
+        Image(systemName: "plus").font(.title3.bold())
+          .frame(width: 44, height: 44).background(Circle().fill(.white.opacity(0.12)))
+          .outlined()
+      }
     }
   }
 
   private var notificationTrigger: some View {
-    VStack(spacing: 10) {
-      ForEach([("clock.fill", "Time of Day", Color.blue), ("bell.badge.fill", "Notification", .red),
-               ("envelope.fill", "Email", .blue), ("message.fill", "Message", .green)], id: \.1) { symbol, name, color in
-        Card {
-          HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(color).frame(width: 24)
-            Text(name)
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-          }
-        }
-        .modifier(OutlinedIf(on: name == "Notification"))
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        Text("Notification")
+        Spacer()
       }
+      .padding(10)
+      .background(Capsule().fill(.white.opacity(0.09)))
+      Card {
+        HStack(spacing: 12) {
+          ActionIcon(symbol: "bell.badge.fill", color: .red)
+          Text("Show Notification")
+          Spacer()
+        }
+      }
+      .opacity(0.4)
+      Text("Automation").font(.headline).padding(.top, 4)
+      Card {
+        HStack(spacing: 12) {
+          Image(systemName: "bell.badge.fill").foregroundStyle(.red).frame(width: 28)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Notification").font(.headline)
+            Text("When I receive a notification from …").font(.caption).foregroundStyle(.secondary)
+          }
+          Spacer()
+        }
+      }
+      .outlined()
     }
   }
 
-  private var banksTrigger: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Card {
-        VStack(alignment: .leading, spacing: 10) {
-          HStack(spacing: 8) {
-            Image(systemName: "bell.badge.fill").foregroundStyle(.red)
-            Text("When I receive a notification from")
-          }
-          FlowLayout(spacing: 6) {
-            ForEach(shownBanks, id: \.self) { bank in AppToken(name: bank) }
-          }
-          .outlined()
+  private func trigger(outlined: Bool) -> some View {
+    Card {
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(spacing: 8) {
+          Image(systemName: "bell.badge.fill").foregroundStyle(.red)
+          Text("When I receive a notification from")
         }
-      }
-      Card {
-        VStack(alignment: .leading, spacing: 10) {
-          HStack { Text("Run After Confirmation"); Spacer() }
-          Divider()
-          HStack { Text("Run Immediately"); Spacer(); Image(systemName: "checkmark").foregroundStyle(.blue) }
-            .outlined()
+        FlowLayout(spacing: 6) {
+          ForEach(shownBanks, id: \.self) { bank in AppToken(name: bank) }
+          Image(systemName: "plus").foregroundStyle(.blue)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Capsule().fill(.blue.opacity(0.15)))
         }
+        .modifier(OutlinedIf(on: outlined))
+        Divider()
+        HStack { Text("Automation"); Spacer(); SwitchDrawing(on: true) }
+          .modifier(OutlinedIf(on: outlined))
+        Divider()
+        HStack { Text("Notify"); Spacer(); SwitchDrawing(on: false) }
       }
     }
   }
 
   private var dictionary: some View {
-    VStack(spacing: 0) {
-      Card {
-        VStack(alignment: .leading, spacing: 12) {
-          HStack(spacing: 10) {
-            ActionIcon(symbol: "book.closed.fill", color: .orange)
-            Text("Dictionary").font(.headline)
-          }
-          ForEach([("app", "App Name"), ("title", "Title"), ("subtitle", "Subtitle"), ("body", "Body")], id: \.0) { key, value in
-            Divider()
-            HStack {
-              Text(key).frame(width: 80, alignment: .leading)
-              Variable(name: value, symbol: "bell.badge")
-              Spacer()
-            }
-          }
-        }
-      }
-      .outlined()
-      connector
-      Card {
-        HStack(spacing: 10) {
-          ActionIcon(symbol: "creditcard.fill", color: .indigo)
-          Text("Log")
-          Variable(name: "Dictionary", symbol: "book.closed.fill", color: .orange)
-          Spacer()
-        }
-      }
-      .opacity(0.4)
-    }
-  }
-
-  private var logPayment: some View {
-    VStack(spacing: 0) {
-      Card {
+    Card {
+      VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 10) {
           ActionIcon(symbol: "book.closed.fill", color: .orange)
           Text("Dictionary").font(.headline)
-          Spacer()
-          Text("4 items").foregroundStyle(.secondary)
+        }
+        ForEach([("app", "App"), ("title", "Title"), ("subtitle", "Subtitle"), ("body", "Body")], id: \.0) { key, value in
+          Divider()
+          HStack {
+            Text(key).frame(width: 80, alignment: .leading)
+            Variable(name: value, symbol: "bell.badge")
+            Spacer()
+          }
         }
       }
-      .opacity(0.4)
-      connector
-      Card {
-        HStack(spacing: 10) {
-          ActionIcon(symbol: "creditcard.fill", color: .indigo)
-          Text("Log")
-          Variable(name: "Dictionary", symbol: "book.closed.fill", color: .orange)
-          Spacer()
-        }
+    }
+  }
+
+  private var log: some View {
+    Card {
+      HStack(spacing: 10) {
+        ActionIcon(symbol: "creditcard.fill", color: .indigo)
+        Text("Log")
+        Variable(name: "Dictionary", symbol: "book.closed.fill", color: .orange)
+        Spacer()
       }
-      .outlined()
     }
   }
 
@@ -247,6 +284,16 @@ struct CaptureGuide: View {
 
   /// Up to three of the banks the trigger names; "Your bank" when none is on.
   private var shownBanks: [String] { banks.isEmpty ? ["Your bank"] : Array(banks.prefix(3)) }
+}
+
+/// A switch as Shortcuts draws one (not a control: nothing to toggle in a drawing).
+private struct SwitchDrawing: View {
+  let on: Bool
+  var body: some View {
+    Capsule().fill(on ? Color.green : Color.white.opacity(0.25))
+      .frame(width: 51, height: 31)
+      .overlay(alignment: on ? .trailing : .leading) { Circle().fill(.white).padding(2) }
+  }
 }
 
 /// One block of the Shortcuts editor.

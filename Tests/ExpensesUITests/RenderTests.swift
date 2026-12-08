@@ -237,6 +237,7 @@ final class RenderTests: XCTestCase {
     try renderWindow(CaptureSetupView(feed: onboarding, now: Self.now), name: "capture-setup")
     try renderWindow(CaptureSetupView(feed: Feed(), now: Self.now), name: "capture-setup-waiting")
     try renderWindow(CaptureGuide(banks: ["Kaspi.kz", "Freedom", "Halyk"]), name: "capture-guide")
+    try renderWindow(ScrollView { ShortcutsDrawing(picture: .finished, banks: ["Kaspi.kz", "Freedom", "Halyk"]).padding() }, name: "capture-finished")
     let empty = Feed()
     try renderWindow(ExpensesView(feed: empty, now: Self.now, calendar: Self.calendar) { EmptyView() }, name: "window-empty")
   }

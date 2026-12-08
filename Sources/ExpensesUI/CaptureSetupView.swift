@@ -13,6 +13,11 @@ public struct CaptureSetupView: View {
   @Environment(\.dismiss) private var dismiss
   @State private var trying = false
   @State private var guiding = false
+  @State private var way = Way.ready
+
+  /// Two ways to the same automation, each with its own steps; the rest of the screen stays (owner
+  /// 2026-12-08: tabs, as in some Apple windows).
+  enum Way: String, CaseIterable { case ready = "Ready-Made", byHand = "By Hand" }
 
   /// The ready automation, shared from the owner's iPhone ("Handle Payment"), through the site:
   /// expenses.erel3.me/automation opens in Safari and hands Shortcuts `workflow://shortcuts/<id>`,
@@ -35,12 +40,19 @@ public struct CaptureSetupView: View {
 
   private var captured: [Push] { feed.captured }
 
-  private func step(_ number: Int, _ text: String) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Text("\(number).").monospacedDigit().foregroundStyle(.secondary)
-      Text(text)
+  private func steps(_ texts: [String]) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(Array(texts.enumerated()), id: \.offset) { index, text in
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text("\(index + 1).").monospacedDigit().foregroundStyle(.secondary)
+          Text(text)
+        }
+      }
     }
+    .font(.subheadline)
   }
+
+  private var banksOn: [String] { feed.banks.filter(\.on).map(\.name) }
 
   /// The newest notification Log Payment saved (not a typed entry, not a statement row).
   var last: Date? {
@@ -51,16 +63,33 @@ public struct CaptureSetupView: View {
     NavigationStack {
       List {
         Section {
-          Link(destination: Self.automationLink) {
-            Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
+          Picker("Way", selection: $way.animation()) {
+            ForEach(Way.allCases, id: \.self) { Text($0.rawValue) }
           }
-          VStack(alignment: .leading, spacing: 6) {
-            step(1, "Tap Add the Automation, open it in Shortcuts, then Add Shortcut.")
-            step(2, "Check it is on in Shortcuts → Automation.")
-            step(3, "It listens to Kaspi.kz, Freedom and Halyk: add or remove bank apps to match yours.")
+          .pickerStyle(.segmented)
+          .labelsHidden()
+          switch way {
+          case .ready:
+            Link(destination: Self.automationLink) {
+              Label("Add the Automation", systemImage: "bolt.badge.automatic.fill").font(.headline)
+            }
+            steps([
+              "Tap Add the Automation, open it in Shortcuts, then Add Shortcut.",
+              "In Shortcuts → Library → Automation, check Handle Payment is switched on.",
+              "It listens to Kaspi.kz, Freedom and Halyk: add or remove bank apps to match yours.",
+              "Keep only one such automation on, or every notification is saved twice.",
+            ])
+          case .byHand:
+            Button { guiding = true } label: {
+              Label("Show Me Step by Step", systemImage: "list.number").font(.headline)
+            }
+            steps(CaptureGuide(banks: banksOn).steps.dropLast().map(\.title))
+            VStack(alignment: .leading, spacing: 8) {
+              Text("When it is finished").font(.subheadline.bold())
+              ShortcutsDrawing(picture: .finished, banks: banksOn)
+              Text("Check it is switched on in Library → Automation.").font(.caption).foregroundStyle(.secondary)
+            }
           }
-          .font(.subheadline)
-          Button("Set It Up by Hand…") { guiding = true }
         } header: {
           Text("Save every bank notification")
         } footer: {
@@ -103,7 +132,7 @@ public struct CaptureSetupView: View {
         }
       }
       .navigationTitle("Automatic Capture")
-      .sheet(isPresented: $guiding) { CaptureGuide(banks: feed.banks.filter(\.on).map(\.name)) }
+      .sheet(isPresented: $guiding) { CaptureGuide(banks: banksOn) }
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
       }
