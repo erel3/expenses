@@ -11,12 +11,21 @@ extension Feed {
   }
 
   /// A category for this payment only, or for every payment of its shop.
-  func setCategory(_ value: String, of push: Push, everyPayment: Bool) {
+  /// `everyPayment`: the shop's, but for the payments set one by one unless `handSetToo`; the
+  /// payment it was asked on moves either way (it is the one the owner is looking at).
+  func setCategory(_ value: String, of push: Push, everyPayment: Bool, handSetToo: Bool = false) {
     if everyPayment, let key = Self.shopKey(push) {
-      apply(.merchantCategory(merchant: key, value: value))
+      var changes: [Correction] = [.merchantCategory(merchant: key, value: value, handSetToo: handSetToo)]
+      if !handSetToo, push.handCategory == true, let id = push.id { changes.append(.category(id: id, value: value)) }
+      apply(changes)
     } else if let id = push.id {
       apply(.category(id: id, value: value))
     }
+  }
+
+  /// A shop's payments whose category was set one by one: a shop's category passes them by.
+  func handSet(at key: String, except push: Push? = nil) -> Int {
+    history(of: key).count { $0.handCategory == true && ($0.id == nil || $0.id != push?.id) }
   }
 
   /// The payment as the latest read has it (a correction reads everything again).
@@ -66,7 +75,8 @@ struct PaymentView: View {
   /// Opened from its shop's page: no link back to it.
   var fromShop = false
   @Environment(\.dismiss) private var dismiss
-  @State private var picking = false
+  /// The grid open: for this payment, or every payment of its shop.
+  @State private var picking: Bool?
   @State private var fixing: Push?
   @State private var deleting: Push?
   @State private var dropping: Subscription?
@@ -125,6 +135,9 @@ struct PaymentView: View {
       }
     }
     .sensoryFeedback(.success, trigger: push.shownCategory)
+    .sheet(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })) {
+      CategoryGrid(feed: feed, push: push, every: picking ?? false)
+    }
     .fixAmountAlert($fixing, feed: feed)
     .deleteConfirmation($deleting, feed: feed)
     .notSubscriptionConfirmation($dropping, feed: feed)
@@ -138,7 +151,7 @@ struct PaymentView: View {
       HStack(alignment: .center, spacing: 12) {
         // The icon is the first thing tapped to change the category: it opens the grid too.
         CategoryIcon(category: push.shownCategory, size: 44)
-          .onTapGesture { if canPick(push) { picking = true } }
+          .onTapGesture { if canPick(push) { picking = false } }
           .accessibilityAddTraits(canPick(push) ? .isButton : [])
         VStack(alignment: .leading, spacing: 2) {
           Text(name).font(.headline).fixedSize(horizontal: false, vertical: true)
@@ -165,26 +178,35 @@ struct PaymentView: View {
     .padding(.vertical, 4)
   }
 
-  /// The category as one row; a tap opens the grid (this payment, or every payment of the shop).
+  /// The category, said before the grid opens what a pick moves (owner 2026-12-09): this payment
+  /// (the default, the icon too), and below it every payment of its shop.
   @ViewBuilder
   private func category(_ push: Push, key: String?) -> some View {
     let current = push.shownCategory
     let shown = Label(current.capitalized, systemImage: CategoryStyle(current, look: feed.looks[current]).symbol)
     if canPick(push) {
-      Button { picking = true } label: {
-        LabeledContent("Category") {
-          HStack(spacing: 6) {
-            shown
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-          }
-        }
-        .contentShape(Rectangle())
+      pickRow("This Payment", value: shown, every: false)
+      if let key {
+        let shop = Feed.shopCategory(feed.history(of: key))
+        pickRow("Every Payment of the Shop",
+                value: Label(shop.capitalized, systemImage: CategoryStyle(shop, look: feed.looks[shop]).symbol), every: true)
       }
-      .buttonStyle(.plain)
-      .sheet(isPresented: $picking) { CategoryGrid(feed: feed, push: push) }
     } else {
       LabeledContent("Category") { shown }
     }
+  }
+
+  private func pickRow(_ title: String, value: some View, every: Bool) -> some View {
+    Button { picking = every } label: {
+      LabeledContent(title) {
+        HStack(spacing: 6) {
+          value
+          Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+        }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
   }
 
   private func canPick(_ push: Push) -> Bool { canChange && push.amount != nil }
@@ -244,6 +266,9 @@ struct ShopView: View {
   let key: String
   let now: Date
   let calendar: Calendar
+  @State private var handSetToo = false
+
+  private var handSet: Int { feed.handSet(at: key) }
 
   var body: some View {
     let payments = feed.history(of: key)
@@ -263,11 +288,16 @@ struct ShopView: View {
         .padding(.vertical, 4)
         if feed.canCorrect, !payments.isEmpty {
           CategoryPicker(title: "Category", selection: Feed.shopCategory(payments), feed: feed) {
-            feed.apply(.merchantCategory(merchant: key, value: $0))
+            feed.apply(.merchantCategory(merchant: key, value: $0, handSetToo: handSetToo))
           }
+          if handSet > 0 { Toggle("Also the \(handSet) set one by one", isOn: $handSetToo) }
         }
       } footer: {
-        if feed.canCorrect { Text("For every payment of this shop, past and future.") }
+        if feed.canCorrect {
+          Text(handSet > 0 && !handSetToo
+            ? "For every payment of this shop, past and future, but the \(handSet) given a category one by one."
+            : "For every payment of this shop, past and future.")
+        }
       }
       Section("Payments") {
         ForEach(payments, id: \.rowKey) { push in

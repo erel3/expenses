@@ -32,7 +32,9 @@ final class LedgerTests: XCTestCase {
 
   /// Between a payment's own category and its shop's, the later correction wins: "every payment"
   /// after a payment's own covers it (a tap always changes the category), its own after it holds.
-  func testTheLaterCategoryCorrectionWins() throws {
+  /// A shop's category moves its payments but the ones set one by one (owner 2026-12-09), unless
+  /// it says so ("all"): then the ones set before it move too, one set after keeps its own.
+  func testAShopCategoryPassesHandSetPaymentsBy() throws {
     let parser = Parser()
     let kaspi = { (day: Int) in
       #"{"time":"2026-11-1\#(day)T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 000 ₸\nWOLT\nДоступно: 1 ₸"}"#
@@ -44,9 +46,18 @@ final class LedgerTests: XCTestCase {
     }
     let own = edit("1", #""id":"\#(ids[0])""#, "gifts")
     let shop = edit("2", #""merchant":"WOLT""#, "food")
+    let shopAll = edit("2", #""merchant":"WOLT","all":true"#, "food")
     let ownAgain = edit("3", #""id":"\#(ids[0])""#, "gifts")
-    XCTAssertEqual(parser.reparse(text, edits: [own, shop].joined(separator: "\n")).map(\.shownCategory), ["food", "food"])
-    XCTAssertEqual(parser.reparse(text, edits: [own, shop, ownAgain].joined(separator: "\n")).map(\.shownCategory), ["gifts", "food"])
+    let passed = parser.reparse(text, edits: [own, shop].joined(separator: "\n"))
+    XCTAssertEqual(passed.map(\.shownCategory), ["gifts", "food"])
+    XCTAssertEqual(passed.map { $0.handCategory == true }, [true, false])
+    XCTAssertEqual(parser.reparse(text, edits: [own, shopAll].joined(separator: "\n")).map(\.shownCategory), ["food", "food"])
+    XCTAssertEqual(parser.reparse(text, edits: [own, shopAll, ownAgain].joined(separator: "\n")).map(\.shownCategory), ["gifts", "food"])
+    // A plain one after an "all" one: the hand-set payment is passed by again.
+    XCTAssertEqual(parser.reparse(text, edits: [own, shopAll, edit("4", #""merchant":"WOLT""#, "taxi")].joined(separator: "\n"))
+      .map(\.shownCategory), ["gifts", "taxi"])
+    XCTAssertEqual(Correction.merchantCategory(merchant: "WOLT", value: "food", handSetToo: true).line(at: .now)
+      .contains(#""all":true"#), true)
   }
 
   func testSearchFindsShopsAndPaymentsInEveryMonth() throws {

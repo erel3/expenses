@@ -5,7 +5,8 @@ import Foundation
 public enum Correction: Equatable, Sendable {
   /// This payment only, or every payment of its merchant (the parser: a payment's own wins).
   case category(id: String, value: String)
-  case merchantCategory(merchant: String, value: String)
+  /// `handSetToo`: also the shop's payments given a category one by one (`"all": true`).
+  case merchantCategory(merchant: String, value: String, handSetToo: Bool = false)
   /// The payment's tenge, e.g. a foreign payment's final settlement.
   case amount(id: String, value: Double)
   case hide(id: String)
@@ -47,7 +48,8 @@ public enum Correction: Equatable, Sendable {
   private var fields: [String: Any] {
     switch self {
     case .category(let id, let value): ["edit": "category", "id": id, "value": value]
-    case .merchantCategory(let merchant, let value): ["edit": "category", "merchant": merchant, "value": value]
+    case .merchantCategory(let merchant, let value, let all):
+      all ? ["edit": "category", "merchant": merchant, "value": value, "all": true] : ["edit": "category", "merchant": merchant, "value": value]
     case .amount(let id, let value): ["edit": "amount", "id": id, "value": value]
     case .hide(let id): ["edit": "hide", "id": id]
     case .unhide(let id): ["edit": "unhide", "id": id]

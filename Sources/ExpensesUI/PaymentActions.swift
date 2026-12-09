@@ -21,9 +21,9 @@ struct PaymentActions: View {
       let key = Feed.shopKey(push)
       let subscription = key.flatMap { key in feed.subscriptions.first { $0.key == key } }
       if categories {
-        // Every payment of the shop first, as the grid defaults to it (owner 2026-12-08).
+        // This payment first: the default (owner 2026-12-09).
+        categoryMenu("Category for This Payment", every: false)
         if key != nil { categoryMenu("Category for Every \(PaymentActions.name(push))", every: true) }
-        categoryMenu("Category for Only This Payment", every: false)
         Divider()
       }
       if push.amount != nil {
@@ -135,14 +135,16 @@ private struct FixAmountAlert: ViewModifier {
 }
 
 /// A payment's category as a grid of the owner's categories, for this payment or for every
-/// payment of its shop: asked each time, this payment first (owner 2026-11-25: Wolt delivers
-/// different things). One tap sets it and closes; a new one is typed below the grid.
+/// payment of its shop, chosen before it opens and said at its top (owner 2026-11-25: Wolt
+/// delivers different things; 2026-12-09: this payment by default). Every payment leaves the
+/// ones set one by one as they are, unless asked. One tap sets it and closes; a new one is typed
+/// below the grid.
 struct CategoryGrid: View {
   let feed: Feed
   let push: Push
+  let every: Bool
   @Environment(\.dismiss) private var dismiss
-  /// Every payment of the shop by default, this payment only when asked (owner 2026-12-08).
-  @State private var every = true
+  @State private var handSetToo = false
   @State private var newName = ""
 
   var body: some View {
@@ -150,13 +152,16 @@ struct CategoryGrid: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
-          if Feed.shopKey(push) != nil {
-            Picker("For", selection: $every) {
-              Text("Every Payment of This Shop").tag(true)
-              Text("Only This Payment").tag(false)
+          if every, let key = Feed.shopKey(push) {
+            let count = feed.history(of: key).count
+            let handSet = feed.handSet(at: key, except: push)
+            Label("Moves every payment of this shop (\(count)), and the ones to come", systemImage: "square.stack")
+              .font(.subheadline).foregroundStyle(.secondary)
+            if handSet > 0 {
+              Toggle("Also the \(handSet) set one by one", isOn: $handSetToo)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+          } else {
+            Label("Moves this payment only", systemImage: "tag").font(.subheadline).foregroundStyle(.secondary)
           }
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 12)], spacing: 16) {
             ForEach(feed.categories, id: \.self) { name in
@@ -209,7 +214,7 @@ struct CategoryGrid: View {
   }
 
   private func pick(_ name: String) {
-    feed.setCategory(name, of: push, everyPayment: every)
+    feed.setCategory(name, of: push, everyPayment: every, handSetToo: handSetToo)
     dismiss()
   }
 }

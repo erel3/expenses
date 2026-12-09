@@ -24,7 +24,13 @@ public final class Feed {
   /// `categories`), "other" last.
   public var categoryList: [ExpenseCategory]
   /// The names a correction can pick, in that order.
-  public var categories: [String] { categoryList.map(\.name) }
+  /// The pickers' names: the owner's, then the ones only a bank gave ("transfers", "fees":
+  /// a payment moved out of one could not go back, owner 2026-12-09), then "other".
+  public var categories: [String] {
+    let made = categoryList.map(\.name).filter { $0 != "other" }
+    let given = overview().categoryMonths.keys.filter { $0 != "other" && !made.contains($0) }.sorted()
+    return made + given + ["other"]
+  }
   /// Each category's look, by name: the environment's `categoryLooks`.
   public var looks: [String: ExpenseCategory] { Dictionary(categoryList.map { ($0.name, $0) }) { $1 } }
   /// Merchants charged on a regular interval (the parser's `subscriptions`), coming next first.

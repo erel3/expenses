@@ -51,6 +51,8 @@ public struct Push: Codable, Hashable, Sendable {
   public var aliases: [String]?
   /// When a delete correction took it out (Recently Deleted only).
   public var deletedAt: String?
+  /// Its category was set for it alone and holds: a shop's category passes it by.
+  public var handCategory: Bool?
 
   public init(time: String, app: String, title: String, subtitle: String? = nil, body: String,
               amount: Double? = nil, currency: String? = nil, value: Double? = nil,

@@ -98,5 +98,6 @@ extension Push {
     recurring = entry.recurring
     aliases = entry.aliases
     deletedAt = entry.deletedAt
+    handCategory = entry.handCategory
   }
 }

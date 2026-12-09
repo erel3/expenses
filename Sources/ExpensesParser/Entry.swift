@@ -26,6 +26,9 @@ public struct Entry: Hashable, Sendable {
   public var hidden: Bool?
   /// What corrections changed: "category", "amount".
   public var edited: [String]?
+  /// Its category was set for this payment alone, and still holds: a shop's category passes it
+  /// by. Read by the apps only, never written to a line.
+  public var handCategory: Bool?
   /// Listed greyed, never counted: "income", "own"; "ignore" for a known notification that is no money.
   public var kind: String?
   /// A statement row: the bank gives the day, not the time (unless a push was folded into it).
