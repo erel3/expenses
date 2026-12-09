@@ -9,6 +9,7 @@ public final class Feed {
     didSet {
       overviewCache = nil
       notHandledCache = nil
+      appGroupsCache = nil
       searchIndex = nil
     }
   }
@@ -42,11 +43,15 @@ public final class Feed {
     didSet {
       overviewCache = nil
       notHandledCache = nil
+      appGroupsCache = nil
     }
   }
   /// What became of each captured notification, by id: worked out once per read.
   public var uses: [String: Ledger.Use] = [:] {
-    didSet { notHandledCache = nil }
+    didSet {
+      notHandledCache = nil
+      appGroupsCache = nil
+    }
   }
   @ObservationIgnored private var notHandledCache: [Push]?
   /// A read is running (the first one at launch shows a loader while nothing is cached).
@@ -127,14 +132,36 @@ public final class Feed {
     notHandledCache = open
     return open
   }
+  /// The Notifications tab's banks, most notifications first, each with its counts: made once per
+  /// read, not on every redraw (seven passes over every notification each time).
+  @ObservationIgnored private var appGroupsCache: [AppGroup]?
+  public struct AppGroup {
+    public let app: String
+    public let pushes: [Push]
+    public let counts: String
+  }
+  public var appGroups: [AppGroup] {
+    if let appGroupsCache { return appGroupsCache }
+    let byApp = Dictionary(grouping: notifications, by: \.app)
+    let made = byApp.sorted { ($0.value.count, $1.key) > ($1.value.count, $0.key) }
+      .map { AppGroup(app: $0.key, pushes: $0.value, counts: NotificationsView.counts($0.value, uses)) }
+    appGroupsCache = made
+    return made
+  }
   /// The payment a notification made, if any.
   public func payment(madeFrom id: String) -> Push? { overview().madeFrom[id] }
   public var uncategorized: [Ledger.Shop] { overview().uncategorized }
   /// The captured bank notifications, newest first (typed payments left out).
   public var notifications: [Push] { overview().notifications }
 
+  /// The overview as it is, if made.
+  var currentOverview: Overview? { overviewCache }
+  /// Counts lookups made off the main thread; read with them, so the screens redraw when they come.
+  private var lookupsMade = 0
+
   /// The overview in `calendar`; nil: whichever one is made (the screens share one calendar).
   func overview(_ calendar: Calendar? = nil) -> Overview {
+    _ = lookupsMade
     if let overviewCache, calendar == nil || overviewCache.calendar == calendar { return overviewCache }
     let made = Overview(pushes: pushes, captured: captured, calendar: calendar ?? .current)
     overviewCache = made
@@ -161,8 +188,22 @@ public final class Feed {
       }
     }
     if !deleting.isEmpty {
+      let shown = overviewCache
       pushes.removeAll { $0.id.map(deleting.contains) ?? false }
       captured.removeAll { $0.id.map(deleting.contains) ?? false }
+      // The lookups are made again off the main thread (seconds at 20 years); the ones before
+      // stay meanwhile.
+      overviewCache = shown
+      let (pushes, captured, calendar) = (pushes, captured, shown?.calendar ?? .current)
+      Task {
+        let (overview, index) = await Task.detached(priority: .userInitiated) {
+          (Overview(pushes: pushes, captured: captured, calendar: calendar), SearchIndex(pushes))
+        }.value
+        guard self.pushes == pushes else { return }
+        overviewCache = overview
+        searchIndex = index
+        lookupsMade += 1
+      }
     }
     applyAll?(corrections)
   }
@@ -197,6 +238,7 @@ public final class Feed {
     uses = reading.uses
     overviewCache = overview
     notHandledCache = nil
+    appGroupsCache = nil
     // The search index off the main thread, ready before the first keystroke as a rule (a query
     // typed sooner makes it there).
     let pushes = reading.pushes

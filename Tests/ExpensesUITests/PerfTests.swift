@@ -45,7 +45,7 @@ final class PerfTests: XCTestCase {
     let key = payments.last?.recurring ?? ""
     await time("redraw: a shop's history") { _ = feed.history(of: key) }
     await time("redraw: uncategorized") { _ = feed.uncategorized.count }
-    await time("redraw: notifications list") { _ = NotificationsView.notifications(feed) }
+    await time("redraw: notifications list") { _ = feed.appGroups }
     await time("redraw: a month") { _ = feed.pushes(in: Month(payments[0].date!, calendar: .current), calendar: .current) }
     let folder = FileManager.default.temporaryDirectory.appending(path: "perf-store-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }

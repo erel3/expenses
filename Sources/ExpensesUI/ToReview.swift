@@ -64,8 +64,9 @@ struct ToReview: View {
   static func newShops(_ feed: Feed, after reviewed: Double, now: Date, calendar: Calendar) -> [Ledger.Shop] {
     let month = Month(now, calendar: calendar)
     return feed.uncategorized.filter { shop in
-      let dates = feed.history(of: shop.key).compactMap(\.date)
-      guard let first = dates.min(), let newest = dates.max() else { return false }
+      // A shop's history is newest first: its two ends, not every date (each one parsed, per redraw).
+      let history = feed.history(of: shop.key)
+      guard let newest = history.first?.date, let first = history.last?.date else { return false }
       return reviewed == 0 ? Month(newest, calendar: calendar) == month : first.timeIntervalSince1970 > reviewed
     }
   }

@@ -56,7 +56,8 @@ public struct CaptureSetupView: View {
 
   /// The newest notification Log Payment saved (not a typed entry, not a statement row).
   var last: Date? {
-    captured.lazy.filter { $0.app != "Manual" && !$0.isStatement }.compactMap(\.date).max()
+    // Newest first: the first bank notification, not a scan of every one.
+    captured.first { $0.app != "Manual" && !$0.isStatement }?.date
   }
 
   public var body: some View {

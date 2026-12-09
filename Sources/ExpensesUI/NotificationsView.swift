@@ -13,22 +13,17 @@ struct NotificationsView: View {
   @State private var teaching: Push?
   @State private var deleting: Push?
 
-  /// The notifications, not the payments typed in by hand.
-  static func notifications(_ feed: Feed) -> [Push] { feed.notifications }
-
   static func use(of push: Push, in uses: [String: Ledger.Use]) -> Ledger.Use {
     push.id.flatMap { uses[$0] } ?? .repeated
   }
 
   var body: some View {
-    let uses = feed.uses
-    let byApp = Dictionary(grouping: Self.notifications(feed), by: \.app)
-    let apps = byApp.keys.sorted { (byApp[$0]?.count ?? 0) > (byApp[$1]?.count ?? 0) }
+    let groups = feed.appGroups
     let open = feed.notHandled
     return Group {
-      if apps.isEmpty, feed.isReading {
+      if groups.isEmpty, feed.isReading {
         ProgressView("Reading notifications…")
-      } else if apps.isEmpty {
+      } else if groups.isEmpty {
         ContentUnavailableView("No notifications yet", systemImage: "bell",
                                description: Text("Every bank notification Log Payment saves shows here."))
       } else {
@@ -47,14 +42,14 @@ struct NotificationsView: View {
             }
           }
           Section {
-            ForEach(apps, id: \.self) { app in
-              let pushes = byApp[app] ?? []
+            ForEach(groups, id: \.app) { group in
+              let app = group.app
               NavigationLink {
-                AppNotifications(app: app, pushes: pushes, feed: feed, now: now, calendar: calendar)
+                AppNotifications(app: app, pushes: group.pushes, feed: feed, now: now, calendar: calendar)
               } label: {
                 VStack(alignment: .leading, spacing: 3) {
                   Text(Self.name(app)).font(.headline)
-                  Text(Self.counts(pushes, uses)).font(.caption).foregroundStyle(.secondary)
+                  Text(group.counts).font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 2)
               }
@@ -70,7 +65,7 @@ struct NotificationsView: View {
     .navigationTitle("Notifications")
     .teachingSheet($teaching, feed: feed)
     .deleteConfirmation($deleting, feed: feed)
-    .deleteApp($deletingApp, pushes: deletingApp.map { byApp[$0] ?? [] } ?? [], feed: feed)
+    .deleteApp($deletingApp, pushes: deletingApp.flatMap { app in groups.first { $0.app == app }?.pushes } ?? [], feed: feed)
   }
 
   /// A notification passed in without its app (the raw Shortcut Input, not the Dictionary).
@@ -155,9 +150,11 @@ struct AppNotifications: View {
         }
       }
       let words = query.trimmingCharacters(in: .whitespaces)
-      let found = pushes.filter { push in
+      // ponytail: a scan per keystroke over the bank's notifications; an index if 20 years of one bank feel slow.
+      let found = only == nil && words.isEmpty ? pushes : pushes.filter { push in
         (only == nil || NotificationsView.use(of: push, in: uses) == only)
-          && (words.isEmpty || push.title.localizedCaseInsensitiveContains(words) || push.body.localizedCaseInsensitiveContains(words))
+          && (words.isEmpty || push.title.range(of: words, options: .caseInsensitive) != nil
+            || push.body.range(of: words, options: .caseInsensitive) != nil)
       }
       Section {
         ForEach(found.prefix(Self.shownAtOnce), id: \.self) { row($0, uses) }

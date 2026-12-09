@@ -7,6 +7,8 @@ struct SampleSession {
   var loaded: Loaded
   let reader: Reader
   let before: Reading
+  /// The real reading's lookups, put back with it (made again, seconds at 20 years on the main thread).
+  let beforeOverview: Overview?
   let teacher: Teacher?
   let applyAll: (([Correction]) -> Void)?
   let add: ((ManualEntry) -> Void)?
@@ -20,7 +22,7 @@ extension Feed {
   public func startSample(reader: Reader = Reader(), now: Date = .now) async {
     guard !isSample else { return }
     let before = Reading(feed: self)
-    sample = SampleSession(loaded: Sample.loaded(now: now), reader: reader, before: before, teacher: teacher,
+    sample = SampleSession(loaded: Sample.loaded(now: now), reader: reader, before: before, beforeOverview: currentOverview, teacher: teacher,
                            applyAll: applyAll, add: add, changeRule: changeRule)
     isSample = true
     applyAll = { [weak self] corrections in
@@ -40,7 +42,7 @@ extension Feed {
     applyAll = sample.applyAll
     add = sample.add
     changeRule = sample.changeRule
-    display(sample.before)
+    display(sample.before, overview: sample.beforeOverview)
   }
 
   private func changeSample(_ change: (inout Loaded) -> Void) {
