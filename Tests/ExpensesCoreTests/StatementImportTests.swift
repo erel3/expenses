@@ -151,7 +151,7 @@ final class StatementImportTests: XCTestCase {
   /// Payments in another currency get the bank's tenge shared by their rates (2026-12-09 review):
   /// a Super Card sums a refund into "Покупка" unsigned, so a purchase and its refund share it by
   /// size, each its own way; a refund in the same Deposit Card statement nets, and no longer
-  /// refuses the statement; a row on the issue day (left out) takes its share out first.
+  /// refuses the statement; a row on the issue day is kept and takes its share like any other.
   func testForeignRowsShareTheBanksTengeEachItsWay() throws {
     let head = { (card: String, said: String) in
       "layout\n1\t700.0\t56.7\tВыписка по карте \(card)\n1\t680.0\t56.7\tза период с 01.12.2026 по 08.12.2026\n"
@@ -176,7 +176,7 @@ final class StatementImportTests: XCTestCase {
 
     let issueDay = head("Deposit Card", "-100,000.00") + row(610, "08.12.2026 -100.00 $ USD Покупка SHOP D")
       + row(584, "06.12.2026 -100.00 $ USD Покупка SHOP E")
-    XCTAssertEqual(try tenge(issueDay), [50_000], "not the issue day's 50 000 too")
+    XCTAssertEqual(try tenge(issueDay), [50_000, 50_000], "the issue day's row is shown and shares the figure")
   }
 
   func testASuperCardSummaryCountsRefundsAndItsOldCopyGoes() throws {

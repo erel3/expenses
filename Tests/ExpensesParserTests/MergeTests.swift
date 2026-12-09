@@ -54,6 +54,28 @@ final class MergeTests: XCTestCase {
     XCTAssertEqual(Reparse.reparse([Self.header, Self.row(1, "SHOP A"), halyk, halykRow].joined(separator: "\n")).entries.count, 2)
   }
 
+  /// A statement issued on its last day lists that day so far: its rows show, its pushes fold into
+  /// them, a later push with no row stays. A statement listing the whole day takes it over.
+  func testTheIssueDaysRowsShowUntilAStatementListsTheWholeDay() {
+    let partial = #"{"statement":"kaspi-gold","from":"2026-12-01","to":"2026-12-10","issued":"2026-12-10"}"#
+    let row = { (seq: Int, name: String, statement: String) in
+      #"{"app":"Kaspi statement","time":"2026-12-10T12:00:00+05:00","date":"2026-12-10","seq":\#(seq),"#
+        + #""body":"10.12.26 - 1 000,00 ₸ Покупка \#(name)","statement":"\#(statement)"}"#
+    }
+    let push = { (time: String, name: String) in
+      #"{"time":"2026-12-10T\#(time):00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 000 ₸\n\#(name)\nДоступно: 1 ₸"}"#
+    }
+    let early = row(1, "SHOP A", "2026-12-01_2026-12-10")
+    let text = [partial, early, push("09:00", "SHOP A"), push("20:00", "SHOP B")].joined(separator: "\n")
+    let entries = Reparse.reparse(text).entries
+    XCTAssertEqual(entries.map(\.app).sorted(), ["Kaspi statement", "Kaspi.kz"], "SHOP A folded into its row, SHOP B kept")
+
+    let whole = #"{"statement":"kaspi-gold","from":"2026-12-10","to":"2026-12-20","issued":"2026-12-21"}"#
+    let later = [whole, row(1, "SHOP A", "2026-12-10_2026-12-20"), row(2, "SHOP B", "2026-12-10_2026-12-20")]
+    let both = Reparse.reparse(([text] + later).joined(separator: "\n")).entries
+    XCTAssertEqual(both.filter { $0.day == "2026-12-10" }.map(\.statement), ["2026-12-10_2026-12-20", "2026-12-10_2026-12-20"])
+  }
+
   func testLargestRemainderGivesEveryUnitAndAtMostOneExtra() {
     XCTAssertEqual(Reparse.apportion(100, [1.0 / 3, 1.0 / 3, 1.0 / 3]), [34, 33, 33])
     XCTAssertEqual(Reparse.apportion(-100, [0.5, 0.5]), [-50, -50])

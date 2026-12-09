@@ -9,7 +9,8 @@ extension Statements {
   /// | "Freedom statement", "time" (the day, noon), "date", "seq", "body", "statement"}. `seq` is the
   /// row's place in its day counted from the day's oldest, so the same day read from two overlapping
   /// statements gets the same ids and two identical coffees stay two. The day the statement was
-  /// issued on is partial: its rows are left out. Throws on anything else.
+  /// issued on is partial: its rows are kept (the owner imports to see them, 2026-12-09) and shown
+  /// until a statement listing that whole day comes (`ownRows`). Throws on anything else.
   public static func parse(_ text: String) throws -> [JSON] {
     if text.hasPrefix(layout) { return try JS.includes(text, "halykbank.kz") ? parseHalyk(text) : parseFreedom(text) }
     let all = text.components(separatedBy: "\n").map(JS.trim)
@@ -54,15 +55,14 @@ extension Statements {
       let date = "20\(parts[2])-\(parts[1])-\(parts[0])"
       days.set(date, (days[date] ?? []) + [row.joined(separator: "\n")])
     }
-    return [.object(header)] + rowLines(days, app: "Kaspi statement", issued: issued, name: name)
+    return [.object(header)] + rowLines(days, app: "Kaspi statement", name: name)
   }
 
   /// The lines of a statement's rows, a day at a time: it lists a day newest first, `seq` counts
   /// from its oldest.
   /// `account`: only for an account its app does not already name (a Freedom Super Card).
-  private static func rowLines(_ days: OrderedMap<String, [String]>, app: String, issued: String, name: String,
-                               account: String? = nil) -> [JSON] {
-    days.entries.filter { $0.key != issued }.flatMap { date, bodies in
+  private static func rowLines(_ days: OrderedMap<String, [String]>, app: String, name: String, account: String? = nil) -> [JSON] {
+    days.entries.flatMap { date, bodies in
       bodies.reversed().enumerated().map { index, body in
         var row: [String: JSON] = [
           "app": .string(app), "time": .string("\(date)T12:00:00+05:00"), "date": .string(date), "seq": .number(Double(index + 1)),
@@ -229,9 +229,6 @@ extension Statements {
     var tenge = OrderedMap<String, Double>()
     var foreign = OrderedMap<String, Double>()
     var foreignSigns: [String: Set<Double>] = [:]
-    // Rows in another currency on the issue day: counted in the summary, not kept (the day is
-    // partial), so their share of its tenge is taken out by their rate (`freedomTenge`).
-    var issueDayForeign: [String: [JSON]] = [:]
     var lines: [(date: String, body: String)] = []
     for row in rows {
       let match = freedomHead.match(row.head)
@@ -244,11 +241,6 @@ extension Statements {
       } else {
         foreign.set(op, (foreign[op] ?? 0) + (unsigned.contains(op) ? -abs(value) : value))
         foreignSigns[op, default: []].insert(JS.sign(value))
-        if "\(match[3] ?? "")-\(match[2] ?? "")-\(match[1] ?? "")" == issued {
-          issueDayForeign[op, default: []].append(.object([
-            "amount": .number(-value / 100), "currency": .string(match[7] ?? ""), "month": .string("\(match[3] ?? "")-\(match[2] ?? "")")
-          ]))
-        }
       }
       // The line's own text after the operation sits on the row's line, among its details.
       let inline = JS.trim(JS.slice(rest, JS.length(word)))
@@ -280,11 +272,10 @@ extension Statements {
     var header: [String: JSON] = ["statement": .string(account), "from": .string(from), "to": .string(to), "issued": .string(issued)]
     if let code = language.code { header["language"] = .string(code) }
     if !spentAbroad.isEmpty { header["foreign"] = .object(spentAbroad) }
-    if !issueDayForeign.isEmpty { header["foreignIssueDay"] = .object(issueDayForeign.mapValues { .array($0) }) }
     var days = OrderedMap<String, [String]>()
     for line in lines { days.set(line.date, (days[line.date] ?? []) + [line.body]) }
     let isSuper = account == "freedom-super"
-    return [.object(header)] + rowLines(days, app: "Freedom statement", issued: issued,
+    return [.object(header)] + rowLines(days, app: "Freedom statement",
                                         name: Header.name(from: from, to: to, language: language.code, account: account),
                                         account: isSuper ? account : nil)
   }
@@ -370,11 +361,14 @@ struct Header {
   }
 
   /// Whether it lists `day` whole: from <= day < to, and `to` itself only when the statement was
-  /// issued later (the issue day is partial and never written).
+  /// issued later (the issue day is partial: its rows shown only while nothing covers it).
   func covers(_ day: String?) -> Bool {
     guard let day, let from, let to, !JS.less(day, from) else { return false }
     return JS.less(day, to) || (issued.map { day == to && JS.less(to, $0) } ?? false)
   }
+
+  /// Whether it lists some of `day`: the days it covers, and the partial day it was issued on.
+  func lists(_ day: String?) -> Bool { covers(day) || (day != nil && day == to) }
 }
 
 // MARK: Halyk
@@ -512,6 +506,6 @@ extension Statements {
         .joined(separator: "\t") + "\n" + row.description
       days.set(row.date, [body] + (days[row.date] ?? []))
     }
-    return [.object(header)] + rowLines(days, app: "Halyk statement", issued: issued, name: Header.name(from: from, to: to, language: language.code))
+    return [.object(header)] + rowLines(days, app: "Halyk statement", name: Header.name(from: from, to: to, language: language.code))
   }
 }

@@ -242,10 +242,15 @@ public enum Reparse {
       let rank = { (header: Header) in
         "\(header.issued ?? header.to ?? "undefined")|\(header.to ?? "undefined")|\(languages.firstIndex(of: header.language) ?? -1)"
       }
-      var newest: Header?
-      for header in statements where header.account == account && header.covers(day) {
-        if newest == nil || JS.less(rank(newest!), rank(header)) { newest = header }
+      // A statement listing the whole day; none: one issued that day (its rows so far).
+      func newest(_ lists: (Header) -> Bool) -> Header? {
+        var newest: Header?
+        for header in statements where header.account == account && lists(header) {
+          if newest == nil || JS.less(rank(newest!), rank(header)) { newest = header }
+        }
+        return newest
       }
+      let newest = newest { $0.covers(day) } ?? newest { $0.lists(day) }
       owners[key] = newest?.name
       return newest?.name
     }
