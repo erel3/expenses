@@ -48,7 +48,7 @@ final class RenderTests: XCTestCase {
       ExpenseCategory(name: "coffee", symbol: "cup.and.saucer.fill", color: "brown"),
       ExpenseCategory(name: "other")
     ])
-    try renderWindow(NavigationStack { CategoriesView(feed: feed, now: Self.now, calendar: Self.calendar) }, name: "categories")
+    try renderWindow(NavigationStack { CategoriesSettings(feed: feed) }, name: "categories")
     try renderWindow(CategoryEditor(category: feed.categoryList[0], feed: feed), name: "category-editor")
   }
 
@@ -258,14 +258,14 @@ final class RenderTests: XCTestCase {
                      name: "payment")
     try renderWindow(NavigationStack { ShopView(feed: shopFeed, key: visits[0].recurring!, now: Self.now, calendar: Self.calendar) },
                      name: "shop")
-    try renderWindow(ExpensesView(feed: shopFeed, now: Self.now, calendar: Self.calendar, tab: .categories) { EmptyView() },
-                     name: "window-categories")
+    try renderWindow(ExpensesView(feed: shopFeed, now: Self.now, calendar: Self.calendar, tab: .payments) { EmptyView() },
+                     name: "window-spending")
     try renderWindow(NavigationStack {
       CategoryView(feed: shopFeed, name: "food", month: Month(Self.now, calendar: Self.calendar), now: Self.now, calendar: Self.calendar)
     }, name: "category")
-    XCTAssertEqual(CategoriesView.change(1200, before: 1000), "+20% vs month before")
-    XCTAssertEqual(CategoriesView.change(800, before: 1000), "−20% vs month before")
-    XCTAssertNil(CategoriesView.change(800, before: nil))
+    XCTAssertEqual(CategoryView.change(1200, before: 1000), "+20% vs month before")
+    XCTAssertEqual(CategoryView.change(800, before: 1000), "−20% vs month before")
+    XCTAssertNil(CategoryView.change(800, before: nil))
   }
 
   /// Sample mode: a full app from made-up notifications, changes in memory only, the real

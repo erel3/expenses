@@ -132,6 +132,7 @@ struct CategorySuggestionsView: View {
         }
       }
       .navigationTitle(ModelSuggestion.isAvailable ? "Suggest Categories" : "Sort Shops")
+      .routes(feed: feed, now: .now, calendar: .current)
       #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
       #endif
@@ -217,9 +218,7 @@ struct CategorySuggestionsView: View {
 
   private func suggestionRow(_ shop: Ledger.Shop) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      NavigationLink {
-        ShopView(feed: feed, key: shop.key, now: .now, calendar: .current)
-      } label: {
+      NavigationLink(value: Route.shop(shop.key)) {
         VStack(alignment: .leading, spacing: 2) {
           Text(shop.name).fixedSize(horizontal: false, vertical: true)
           Text("\(shop.count) payment\(shop.count == 1 ? "" : "s") · \(Money.text(shop.total))")

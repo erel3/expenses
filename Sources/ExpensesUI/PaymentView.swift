@@ -202,7 +202,7 @@ struct PaymentView: View {
       if fromShop {
         count
       } else {
-        NavigationLink { ShopView(feed: feed, key: key, now: now, calendar: calendar) } label: { count }
+        NavigationLink(value: Route.shop(key)) { count }
       }
       if shop.count > 1 {
         LabeledContent("Usually", value: Money.text(total / Double(shop.count)))
@@ -271,9 +271,7 @@ struct ShopView: View {
       }
       Section("Payments") {
         ForEach(payments, id: \.rowKey) { push in
-          NavigationLink {
-            PaymentView(feed: feed, original: push, now: now, calendar: calendar, fromShop: true)
-          } label: {
+          NavigationLink(value: Route.payment(push, fromShop: true)) {
             HStack {
               Text(push.date.map { $0.formatted(day) } ?? push.time).monospacedDigit()
               Spacer()

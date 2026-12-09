@@ -2,7 +2,7 @@ import ExpensesCore
 import Observation
 import SwiftUI
 
-/// The app: Payments, Subscriptions, Notifications and Settings as tabs. One TabView for both
+/// The app: Spending, Subscriptions, Notifications and Settings as tabs. One TabView for both
 /// devices: a sidebar on the Mac, the floating tab bar at the bottom on the iPhone.
 public struct ExpensesView<Settings: View>: View {
   let feed: Feed
@@ -17,7 +17,7 @@ public struct ExpensesView<Settings: View>: View {
   /// A subscription about to be marked "not a subscription", waiting for its confirmation.
   @State private var droppingSubscription: Subscription?
 
-  enum Page { case payments, categories, subscriptions, notifications, settings }
+  enum Page { case payments, subscriptions, notifications, settings }
 
   public init(feed: Feed, now: Date = .now, calendar: Calendar = .current, @ViewBuilder settings: () -> Settings) {
     self.init(feed: feed, now: now, calendar: calendar, tab: .payments, settings: settings)
@@ -33,24 +33,28 @@ public struct ExpensesView<Settings: View>: View {
 
   public var body: some View {
     TabView(selection: $tab) {
-      Tab("Payments", systemImage: "creditcard", value: Page.payments) {
+      Tab("Spending", systemImage: "chart.pie", value: Page.payments) {
         PaymentsTab(feed: feed, now: now, calendar: calendar, adding: $adding) { tab = .settings }
       }
-      Tab("Categories", systemImage: "chart.pie", value: Page.categories) {
-        NavigationStack { CategoriesView(feed: feed, now: now, calendar: calendar).problemBanner(feed) }
-      }
       Tab("Subscriptions", systemImage: "repeat", value: Page.subscriptions) {
-        NavigationStack { subscriptionsList.navigationTitle("Subscriptions").problemBanner(feed) }
+        NavigationStack {
+          subscriptionsList.navigationTitle("Subscriptions").problemBanner(feed).routes(feed: feed, now: now, calendar: calendar)
+        }
       }
       // Every captured notification, by app, and what became of it; the count is what no rule took.
       Tab("Notifications", systemImage: "bell", value: Page.notifications) {
-        NavigationStack { NotificationsView(feed: feed, now: now, calendar: calendar).problemBanner(feed) }
+        NavigationStack {
+          NotificationsView(feed: feed, now: now, calendar: calendar).problemBanner(feed).routes(feed: feed, now: now, calendar: calendar)
+        }
       }
       .badge(feed.notHandled.count)
       Tab("Settings", systemImage: "gearshape", value: Page.settings) {
         NavigationStack {
           Form {
             BanksSection(feed: feed)
+            Section {
+              NavigationLink("Categories") { CategoriesSettings(feed: feed) }
+            }
             settings
             CurrencySection(feed: feed)
             SampleSection(feed: feed)
@@ -83,6 +87,7 @@ public struct ExpensesView<Settings: View>: View {
           }
             .formStyle(.grouped)
             .navigationTitle("Settings")
+            .routes(feed: feed, now: now, calendar: calendar)
         }
       }
     }
@@ -374,7 +379,7 @@ struct SubscriptionHistory: View {
 
   var body: some View {
     // A stack of its own: each payment opens like everywhere else.
-    NavigationStack { content }
+    NavigationStack { content.routes(feed: feed, now: now, calendar: calendar) }
     .notSubscriptionConfirmation($dropping, feed: feed) { dismiss() }
     #if os(macOS)
     .frame(minWidth: 420, idealWidth: 420, minHeight: 480, idealHeight: 480)
@@ -399,21 +404,19 @@ struct SubscriptionHistory: View {
       List(Array(payments.enumerated()), id: \.element) { index, push in
         // Compared in the currency charged: a dollar price moves in tenge every month.
         let older = index + 1 < payments.count ? payments[index + 1].amount : nil
-        NavigationLink {
-          PaymentView(feed: feed, original: push, now: now, calendar: calendar)
-        } label: {
-        HStack {
-          Text(push.date.map { $0.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()) } ?? push.time)
-            .monospacedDigit()
-          Spacer()
-          if let older, let amount = push.amount, abs(amount - older) > abs(older) * 0.01 {
-            Image(systemName: amount > older ? "arrow.up" : "arrow.down").font(.caption).foregroundStyle(.orange)
+        NavigationLink(value: Route.payment(push)) {
+          HStack {
+            Text(push.date.map { $0.formatted(Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()) } ?? push.time)
+              .monospacedDigit()
+            Spacer()
+            if let older, let amount = push.amount, abs(amount - older) > abs(older) * 0.01 {
+              Image(systemName: amount > older ? "arrow.up" : "arrow.down").font(.caption).foregroundStyle(.orange)
+            }
+            Text(Money.text(push.value ?? 0)).monospacedDigit()
+            if let original = Money.original(push) {
+              Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
           }
-          Text(Money.text(push.value ?? 0)).monospacedDigit()
-          if let original = Money.original(push) {
-            Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-          }
-        }
         }
       }
       .listStyle(.inset)

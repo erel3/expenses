@@ -74,6 +74,37 @@ final class StatementImportTests: XCTestCase {
 
   /// A Freedom Super Card statement (made up): the operation of a row on hold wraps onto a second
   /// line ("Сумма в" / "обработке …", 6 pt under it), and the summary prints that amount unsigned.
+  /// A Super Card summary counts a refund into "Покупка" (Σ|out| + Σ|in|): read signed, the gap
+  /// fell onto a payment in dollars (2,93 $ shown as 1 033 944 ₸). Imported again, the copy read
+  /// before as a Deposit Card's goes.
+  func testASuperCardSummaryCountsRefundsAndItsOldCopyGoes() throws {
+    let text = """
+      layout
+      1\t700.0\t56.7\tВыписка по карте Super Card
+      1\t680.0\t56.7\tза период с 01.12.2026 по 08.12.2026
+      1\t660.0\t481.7\twww.bankffin.kz
+      1\t640.0\t83.2\tДата: 08.12.2026
+      1\t300.0\t259.9\tПокупка -1,575.00₸
+      2\t610.7\t70.1\t06.12.2026 -1,000.00 ₸ KZT Покупка SHOP ALMATY KZ
+      2\t584.6\t70.1\t05.12.2026 +300.00 ₸ KZT Покупка Возврат. Отмена покупки SHOP
+      2\t558.4\t70.1\t04.12.2026 -2.93 $ USD Покупка CAFE HANOI VN
+      """
+    let lines = try Parser.parseStatement(text)
+    XCTAssertTrue(lines[0].contains(#""foreign":{"Покупка":275}"#), lines[0])
+
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let old = folder.appending(path: "freedom-old.json")
+    let asDeposit = [lines[0].replacingOccurrences(of: "freedom-super", with: "freedom-deposit")]
+      + lines.dropFirst().map { $0.replacingOccurrences(of: #""account":"freedom-super","#, with: "") }
+    try asDeposit.joined(separator: "\n").write(to: old, atomically: true, encoding: .utf8)
+    StatementImport.dropOldSuperCardCopy(of: Array(lines.dropLast()), at: old)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: old.path), "other rows: a Deposit Card statement stays")
+    StatementImport.dropOldSuperCardCopy(of: lines, at: old)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+  }
+
   func testASuperCardRowOnHoldIsRead() throws {
     let text = """
       layout

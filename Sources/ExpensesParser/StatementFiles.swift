@@ -222,6 +222,10 @@ extension Statements {
       said.set(op, op == "Сумма в обработке" ? -abs(cents(match[2] ?? "")) : cents(match[2] ?? ""))
     }
     guard said.has("Покупка") else { throw StatementError("no summary of operations found") }
+    // A Super Card's summary counts a refund into "Покупка" like a payment (Σ|out| + Σ|in|), as
+    // every Freedom summary does "Перевод"; a Deposit Card's nets it out.
+    let account = JS.includes(full, "Super Card") ? "freedom-super" : "freedom-deposit"
+    let unsigned: Set<String> = account == "freedom-super" ? ["Перевод", "Покупка"] : ["Перевод"]
     var tenge = OrderedMap<String, Double>()
     var foreign = OrderedMap<String, Double>()
     var lines: [(date: String, body: String)] = []
@@ -232,7 +236,7 @@ extension Statements {
       guard let match, let word, let op = freedomOps[word] else { throw StatementError("a row nobody reads: \(JS.slice(row.head, 0, 10))") }
       let value = (match[4] == "-" ? -1 : 1) * cents(match[5] ?? "")
       if match[7] == "KZT" {
-        tenge.set(op, (tenge[op] ?? 0) + (op == "Перевод" ? -abs(value) : value))
+        tenge.set(op, (tenge[op] ?? 0) + (unsigned.contains(op) ? -abs(value) : value))
       } else {
         foreign.set(op, (foreign[op] ?? 0) + value)
       }
@@ -259,7 +263,6 @@ extension Statements {
       if rest == 0 || JS.sign(rest) != JS.sign(abroad) { throw StatementError("\(op): the payments in other currencies do not add up") }
       spentAbroad[op] = .number(-rest / 100)
     }
-    let account = JS.includes(full, "Super Card") ? "freedom-super" : "freedom-deposit"
     var header: [String: JSON] = ["statement": .string(account), "from": .string(from), "to": .string(to), "issued": .string(issued)]
     if let code = language.code { header["language"] = .string(code) }
     if !spentAbroad.isEmpty { header["foreign"] = .object(spentAbroad) }

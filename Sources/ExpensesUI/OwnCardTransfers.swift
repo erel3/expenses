@@ -26,9 +26,7 @@ struct OwnCardTransfers: View {
       }
       Section("\(transfers.count) transfers · \(Money.text(question.value))") {
         ForEach(transfers, id: \.rowKey) { push in
-          NavigationLink {
-            PaymentView(feed: feed, original: push, now: now, calendar: calendar)
-          } label: {
+          NavigationLink(value: Route.payment(push)) {
             HStack {
               Text(push.date.map { Dates.day($0, now: now, calendar: calendar) } ?? push.time).monospacedDigit()
               Spacer()

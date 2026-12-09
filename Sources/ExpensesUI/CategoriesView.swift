@@ -2,159 +2,62 @@ import Charts
 import ExpensesCore
 import SwiftUI
 
-/// The Categories tab: what each category took in a month, most first, against the month before,
-/// with the month as a ring; categories with nothing that month folded away. Reorder (the
-/// pickers' order) is its own mode, so the tab shows spending, not management (owner
-/// 2026-12-08). Add one. A category opens its screen: twelve months, its shops,
-/// its editor. Every change is a correction line, like a payment's category, so it reaches the
-/// other device and changes nothing written before.
-struct CategoriesView: View {
+/// Settings → Categories: managing them, apart from what was spent (owner 2026-12-09: the
+/// Categories tab showed the month Spending already shows). The owner's order (the pickers
+/// follow it), each one's editor, a new one, and every shop still without one.
+struct CategoriesSettings: View {
   let feed: Feed
-  let now: Date
-  let calendar: Calendar
-  @State private var month: Month
+  @State private var editing: ExpenseCategory?
   @State private var adding = false
-  /// Reorder mode: the owner's order, dragged; else the month's spending, most first.
-  @State private var ordering = false
-
-  init(feed: Feed, now: Date, calendar: Calendar) {
-    self.feed = feed
-    self.now = now
-    self.calendar = calendar
-    _month = State(initialValue: Month(now, calendar: calendar))
-  }
+  @State private var sorting = false
 
   var body: some View {
-    let shown = Ledger.payments(feed.pushes(in: month, calendar: calendar))
-    let totals = Dictionary(uniqueKeysWithValues: Ledger.byCategory(shown).map { ($0.category, $0) })
-    let before = Dictionary(uniqueKeysWithValues: Ledger.byCategory(Ledger.payments(feed.pushes(in: month.previous, calendar: calendar)))
-      .map { ($0.category, $0.value) })
-    let all = Ledger.total(shown)
     let named = feed.categoryList.filter { $0.name != "other" }
-    // Spending first, the most first, Other among them (and any category the list does not have
-    // yet: the ring counts it, so must a row); the rest in the owner's order.
-    let names = named.map(\.name) + ["other"]
-    let spent = (names + totals.keys.filter { !names.contains($0) }.sorted()).filter { (totals[$0]?.value ?? 0) != 0 }
-      .sorted { (totals[$0]?.value ?? 0) > (totals[$1]?.value ?? 0) }
-    let idle = names.filter { (totals[$0]?.value ?? 0) == 0 }
+    let open = feed.uncategorized.count
     List {
       Section {
-        HStack {
-          MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
-          Spacer()
-          if ordering || all <= 0 { Text(Money.text(all)).font(.title.bold().monospacedDigit()) }
-        }
-        .listRowSeparator(.hidden)
-        if !ordering, all > 0 {
-          ring(spent.map { ($0, totals[$0]?.value ?? 0) }.filter { $0.1 > 0 }, all: all)
-            .listRowSeparator(.hidden)
-        }
-      }
-      if ordering {
-        Section {
-          ForEach(named) { category in
-            link(category.name, totals[category.name], before[category.name], all)
-          }
-          .onMove { from, to in
-            var names = named.map(\.name)
-            names.move(fromOffsets: from, toOffset: to)
-            feed.apply(.orderCategories(names))
-          }
-        } footer: {
-          Text("Drag to reorder; the pickers follow. No category: Other.")
-        }
-      } else {
-        Section {
-          ForEach(spent, id: \.self) { name in link(name, totals[name], before[name], all) }
-        }
-        if !idle.isEmpty {
-          Section {
-            DisclosureGroup("Nothing spent (\(idle.count))") {
-              ForEach(idle, id: \.self) { name in link(name, totals[name], before[name], all) }
+        ForEach(named) { category in
+          Button { editing = category } label: {
+            HStack(spacing: 10) {
+              CategoryIcon(category: category.name)
+              Text(category.name.capitalized).foregroundStyle(.primary)
+              Spacer()
+              let shops = category.merchants?.count ?? 0
+              if shops > 0 { Text("\(shops) shop\(shops == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary) }
             }
+            .contentShape(Rectangle())
           }
+          .buttonStyle(.plain)
+          .disabled(!feed.canCorrect)
+        }
+        .onMove { from, to in
+          var names = named.map(\.name)
+          names.move(fromOffsets: from, toOffset: to)
+          feed.apply(.orderCategories(names))
+        }
+        Button { adding = true } label: { Label("New Category", systemImage: "plus") }
+          .buttonStyle(.borderless)
+          .disabled(!feed.canCorrect)
+      } footer: {
+        Text("The pickers follow this order. A payment with no category is in Other.")
+      }
+      if open > 0 {
+        // Every shop without a category, the whole history, ten at a time (new ones come up on
+        // Spending's To Review card); with Apple Intelligence each comes with a suggestion.
+        Section {
+          Button("Sort All \(open) Shop\(open == 1 ? "" : "s") Without a Category…") { sorting = true }
+            .disabled(!feed.canCorrect)
         }
       }
     }
-    #if os(iOS)
-    .environment(\.editMode, .constant(ordering ? .active : .inactive))
-    #endif
     .navigationTitle("Categories")
     .environment(\.categoryLooks, feed.looks)
-    .toolbar {
-      ToolbarItem(placement: .secondaryAction) {
-        Button(ordering ? "Done" : "Reorder") { withAnimation(.snappy) { ordering.toggle() } }
-          .disabled(!feed.canCorrect)
-      }
-      ToolbarItem(placement: .primaryAction) {
-        Button { adding = true } label: { Label("New Category", systemImage: "plus") }
-          .disabled(!feed.canCorrect)
-      }
-    }
+    #if os(iOS)
+    .toolbar { EditButton().disabled(!feed.canCorrect) }
+    #endif
+    .sheet(item: $editing) { CategoryEditor(category: $0, feed: feed) }
     .sheet(isPresented: $adding) { CategoryEditor(category: nil, feed: feed) }
-  }
-
-  /// One category's month: its sum, its share of the month, and how it moved from the month before.
-  private func link(_ name: String, _ total: CategoryTotal?, _ before: Double?, _ all: Double) -> some View {
-    let value = total?.value ?? 0
-    let style = CategoryStyle(name, look: feed.looks[name])
-    return NavigationLink {
-      CategoryView(feed: feed, name: name, month: month, now: now, calendar: calendar)
-    } label: {
-      HStack(spacing: 10) {
-        CategoryIcon(category: name)
-        VStack(alignment: .leading, spacing: 4) {
-          HStack(alignment: .firstTextBaseline) {
-            Text(name.capitalized)
-            Spacer()
-            Text(Money.text(value)).monospacedDigit()
-          }
-          HStack(alignment: .firstTextBaseline) {
-            let count = total?.count ?? 0
-            Text("\(count) payment\(count == 1 ? "" : "s")")
-            Spacer()
-            if let change = CategoriesView.change(value, before: before) { Text(change) }
-          }
-          .font(.caption).foregroundStyle(.secondary)
-          // Its share of the month, in its colour (a ProgressView's tint is ignored on the Mac).
-          let share = all > 0 ? max(0, min(1, value / all)) : 0
-          Capsule().fill(Color.secondary.opacity(0.15)).frame(height: 4)
-            .overlay(alignment: .leading) {
-              GeometryReader { size in Capsule().fill(style.color).frame(width: size.size.width * share) }
-            }
-        }
-      }
-      .padding(.vertical, 2)
-    }
-  }
-
-  /// The month as a ring, one arc per category in its colour, the total in the middle.
-  private func ring(_ parts: [(String, Double)], all: Double) -> some View {
-    Chart(parts, id: \.0) { name, value in
-      SectorMark(angle: .value("Spent", value), innerRadius: .ratio(0.68), angularInset: 1.5)
-        .cornerRadius(3)
-        .foregroundStyle(CategoryStyle(name, look: feed.looks[name]).color)
-        .accessibilityLabel(name.capitalized)
-        .accessibilityValue(Money.text(value))
-    }
-    .chartLegend(.hidden)
-    .chartBackground { _ in
-      VStack(spacing: 0) {
-        Text(Money.text(all)).font(.title2.bold().monospacedDigit())
-          .contentTransition(.numericText(value: all))
-        Text("spent").font(.caption).foregroundStyle(.secondary)
-      }
-    }
-    .animation(.snappy, value: all)
-    .frame(height: 190)
-    .padding(.vertical, 6)
-  }
-
-  /// "+12% vs last month", nil when the month before had nothing to compare with.
-  static func change(_ value: Double, before: Double?) -> String? {
-    guard let before, before > 0 else { return nil }
-    let percent = Int(((value - before) / before * 100).rounded())
-    return percent == 0 ? "same as month before" : "\(percent > 0 ? "+" : "−")\(abs(percent))% vs month before"
+    .sheet(isPresented: $sorting) { CategorySuggestionsView(feed: feed) }
   }
 }
 
@@ -189,7 +92,9 @@ struct CategoryView: View {
         .frame(height: 160)
         .padding(.vertical, 4)
       } footer: {
-        Text("\(Dates.monthName(month, calendar: calendar)): \(Money.text(Ledger.total(inMonth)))")
+        let spent = Ledger.total(inMonth)
+        let change = CategoryView.change(spent, before: byMonth[month.previous]).map { " · \($0)" } ?? ""
+        Text("\(Dates.monthName(month, calendar: calendar)): \(Money.text(spent))\(change)")
       }
       if name == "other" {
         let open = feed.uncategorized.count
@@ -205,9 +110,7 @@ struct CategoryView: View {
       Section("Shops") {
         if shops.isEmpty, loose.isEmpty { Text("Nothing in \(Dates.monthName(month, calendar: calendar))").foregroundStyle(.secondary) }
         ForEach(shops) { shop in
-          NavigationLink {
-            ShopView(feed: feed, key: shop.key, now: now, calendar: calendar)
-          } label: {
+          NavigationLink(value: Route.shop(shop.key)) {
             HStack {
               Text(shop.name)
               Spacer()
@@ -222,9 +125,7 @@ struct CategoryView: View {
       if !loose.isEmpty {
         Section("Other payments") {
           ForEach(loose, id: \.rowKey) { push in
-            NavigationLink {
-              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
-            } label: {
+            NavigationLink(value: Route.payment(push)) {
               HStack {
                 Text(push.merchant.flatMap { $0.isEmpty ? nil : $0 } ?? push.title)
                 Spacer()
@@ -245,6 +146,13 @@ struct CategoryView: View {
     }
     .sheet(item: $editing) { CategoryEditor(category: $0, feed: feed) }
     .sheet(isPresented: $suggesting) { CategorySuggestionsView(feed: feed) }
+  }
+
+  /// "+12% vs month before", nil when the month before had nothing to compare with.
+  static func change(_ value: Double, before: Double?) -> String? {
+    guard let before, before > 0 else { return nil }
+    let percent = Int(((value - before) / before * 100).rounded())
+    return percent == 0 ? "same as month before" : "\(percent > 0 ? "+" : "−")\(abs(percent))% vs month before"
   }
 }
 
@@ -318,9 +226,7 @@ struct CategoryEditor: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(.red)
                 // The shop itself: its payments, its category.
-                NavigationLink {
-                  ShopView(feed: feed, key: merchant, now: .now, calendar: .current)
-                } label: {
+                NavigationLink(value: Route.shop(merchant)) {
                   Text(merchant)
                 }
               }
@@ -349,6 +255,7 @@ struct CategoryEditor: View {
       }
       .formStyle(.grouped)
       .navigationTitle(category == nil ? "New Category" : "Category")
+      .routes(feed: feed, now: .now, calendar: .current)
       .confirmationDialog("Take \(removing ?? "") out of \(category?.name ?? "this category")?",
                           isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                           titleVisibility: .visible) {

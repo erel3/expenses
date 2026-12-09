@@ -244,9 +244,7 @@ struct NotificationRow: View {
     let payment = use == .used ? push.id.flatMap(feed.payment(madeFrom:)) : nil
     return Group {
       if let payment {
-        NavigationLink {
-          PaymentView(feed: feed, original: payment, now: now, calendar: calendar)
-        } label: {
+        NavigationLink(value: Route.payment(payment)) {
           card(chevron: false)
         }
       } else if teachable {

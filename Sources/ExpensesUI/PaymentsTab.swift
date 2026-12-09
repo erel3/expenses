@@ -1,8 +1,12 @@
+import Charts
 import ExpensesCore
 import SwiftUI
 
-/// The Payments tab, its own view with its own state: typing in its search or an alert redraws
-/// this tab only, not the other four (design review 2026-12-08).
+/// The Spending tab, its own view with its own state: typing in its search or an alert redraws
+/// this tab only, not the others (design review 2026-12-08). A month: its ring, its categories as
+/// chips (one picked filters the list and links to its twelve months and shops), its payments by
+/// day. It took in the Categories tab, which showed the same month the other way round (owner
+/// 2026-12-09: "99% same work"); managing categories went to Settings.
 struct PaymentsTab: View {
   let feed: Feed
   let now: Date
@@ -42,7 +46,8 @@ struct PaymentsTab: View {
       }
         .searchable(text: $query, prompt: "Shops, categories, amounts")
         .onChange(of: query) { allShops = false }
-        .navigationTitle("Payments")
+        .navigationTitle("Spending")
+        .routes(feed: feed, now: now, calendar: calendar)
         .toolbar {
           if let add = feed.add {
             ToolbarItem(placement: .primaryAction) {
@@ -66,24 +71,30 @@ struct PaymentsTab: View {
       .filter(\.isHidden)
     // Salary, own moves: in the list, greyed, out of every total (owner: "shown in whole list").
     let greyed = Ledger.notSpending(monthPushes)
+    // A category the month no longer has (its last payment moved to another) is no filter: the
+    // chip is gone, so the list would stand empty with nothing to undo it.
+    let category = category.flatMap { picked in totals.contains { $0.category == picked } ? picked : nil }
     let listed = (showHidden ? (inMonth + hiddenInMonth) : inMonth) + (category == nil ? greyed : [])
     let shown = category.map { picked in listed.filter { $0.shownCategory == picked } } ?? listed
     return List {
       Section {
         VStack(alignment: .leading, spacing: 12) {
+          let total = Ledger.total(shown)
+          let parts = totals.filter { $0.value > 0 }
           HStack(alignment: .firstTextBaseline) {
             MonthPicker(month: $month, totals: feed.totals(calendar: calendar), now: now, calendar: calendar)
             Spacer()
-            let total = Ledger.total(shown)
-            Text(Money.text(total)).font(.title.bold().monospacedDigit())
-              .contentTransition(.numericText(value: total))
-              .animation(.snappy, value: total)
+            if parts.isEmpty {
+              Text(Money.text(total)).font(.title.bold().monospacedDigit())
+            }
           }
-          if let pace = pace(Ledger.total(category.map { picked in inMonth.filter { $0.shownCategory == picked } } ?? inMonth)) {
-            Text(pace).font(.caption).foregroundStyle(.secondary)
+          if !parts.isEmpty { ring(parts, picked: category, total: total) }
+          if let pace = pace(Ledger.total(category.map { picked in inMonth.filter { $0.shownCategory == picked } } ?? inMonth),
+                             category: category) {
+            Text(pace).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
           }
           FlowLayout(spacing: 8) {
-            ForEach(totals, id: \.category) { total in chip(total) }
+            ForEach(totals, id: \.category) { total in chip(total, picked: category) }
           }
           if !hiddenInMonth.isEmpty {
             Toggle("Show hidden (\(hiddenInMonth.count))", isOn: $showHidden)
@@ -96,6 +107,12 @@ struct PaymentsTab: View {
           if month == Month(now, calendar: calendar) { ToReview(feed: feed, now: now, calendar: calendar) }
         }
         .listRowSeparator(.hidden)
+        // Its own row: inside the header's, a tap on a chip would open it.
+        if let category {
+          NavigationLink(value: Route.category(category, month)) {
+            Label("\(category.capitalized): 12 months and shops", systemImage: "chart.bar")
+          }
+        }
       }
       if shown.isEmpty, feed.isReading, feed.pushes.isEmpty {
         // The first read, nothing cached yet: seconds on an iPhone.
@@ -123,9 +140,7 @@ struct PaymentsTab: View {
           // correction, which took the row out and closed the payment open from it.
           // A tap opens the payment (category, its shop, corrections); the long press stays a shortcut.
           ForEach(day.payments, id: \.rowKey) { push in
-            NavigationLink {
-              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
-            } label: {
+            NavigationLink(value: Route.payment(push)) {
               row(push)
             }
             .contextMenu {
@@ -143,7 +158,10 @@ struct PaymentsTab: View {
       }
     }
     .listStyle(.inset)
-    .onChange(of: month) { category = nil }
+    .onChange(of: month) { self.category = nil }
+    .onChange(of: totals.map(\.category)) { _, names in
+      if let picked = self.category, !names.contains(picked) { self.category = nil }
+    }
     .sensoryFeedback(.selection, trigger: month)
     .sensoryFeedback(.selection, trigger: category)
     .newCategoryAlert($naming, feed: feed)
@@ -154,7 +172,7 @@ struct PaymentsTab: View {
 
   /// "12% less than by this day last month" for the month going on; a past month against the
   /// whole month before it. The category picked counts on both sides; nothing when either is 0.
-  private func pace(_ spent: Double) -> String? {
+  private func pace(_ spent: Double, category: String?) -> String? {
     let current = Month(now, calendar: calendar)
     guard month <= current else { return nil }
     var before = Ledger.payments(feed.pushes(in: month.previous, calendar: calendar))
@@ -184,9 +202,7 @@ struct PaymentsTab: View {
       if !found.shops.isEmpty {
         Section {
           ForEach(allShops ? found.shops : Array(found.shops.prefix(20))) { shop in
-            NavigationLink {
-              ShopView(feed: feed, key: shop.key, now: now, calendar: calendar)
-            } label: {
+            NavigationLink(value: Route.shop(shop.key)) {
               VStack(alignment: .leading, spacing: 2) {
                 Text(shop.name)
                 Text("\(shop.count) payment\(shop.count == 1 ? "" : "s") · \(Money.text(shop.total))")
@@ -204,9 +220,7 @@ struct PaymentsTab: View {
       if !found.payments.isEmpty {
         Section {
           ForEach(found.payments, id: \.rowKey) { push in
-            NavigationLink {
-              PaymentView(feed: feed, original: push, now: now, calendar: calendar)
-            } label: {
+            NavigationLink(value: Route.payment(push)) {
               VStack(alignment: .leading, spacing: 2) {
                 row(push)
                 if let date = push.date {
@@ -227,10 +241,10 @@ struct PaymentsTab: View {
     .listStyle(.inset)
   }
 
-  private func chip(_ total: CategoryTotal) -> some View {
+  private func chip(_ total: CategoryTotal, picked category: String?) -> some View {
     let picked = category == total.category
     return Button {
-      withAnimation(.snappy) { category = picked ? nil : total.category }
+      withAnimation(.snappy) { self.category = picked ? nil : total.category }
     } label: {
       HStack(spacing: 6) {
         CategoryIcon(category: total.category, size: 18)
@@ -245,6 +259,30 @@ struct PaymentsTab: View {
     .buttonStyle(.plain)
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(picked ? .isSelected : [])
+  }
+
+  /// The month as a ring, one arc per category in its colour (the picked one stands out), what
+  /// the list shows in the middle.
+  private func ring(_ parts: [CategoryTotal], picked: String?, total: Double) -> some View {
+    Chart(parts, id: \.category) { part in
+      SectorMark(angle: .value("Spent", part.value), innerRadius: .ratio(0.68), angularInset: 1.5)
+        .cornerRadius(3)
+        .foregroundStyle(CategoryStyle(part.category, look: feed.looks[part.category]).color)
+        .opacity(picked == nil || picked == part.category ? 1 : 0.25)
+        .accessibilityLabel(part.category.capitalized)
+        .accessibilityValue(Money.text(part.value))
+    }
+    .chartLegend(.hidden)
+    .chartBackground { _ in
+      VStack(spacing: 0) {
+        Text(Money.text(total)).font(.title2.bold().monospacedDigit())
+          .contentTransition(.numericText(value: total))
+        Text(picked?.capitalized ?? "spent").font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .animation(.snappy, value: total)
+    .frame(height: 170)
+    .padding(.vertical, 4)
   }
 
   private func row(_ push: Push) -> some View {

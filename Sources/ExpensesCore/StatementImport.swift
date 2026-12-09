@@ -64,7 +64,28 @@ public enum StatementImport {
       }
     }
     if let error = coordination ?? failure { throw error }
+    if statement == "freedom-super" { dropOldSuperCardCopy(of: lines, at: folder.appending(path: "freedom-\(from)_\(to)\(language)-\(id).json")) }
     return Result(file: file, rows: lines.count - 1, from: from, to: to)
+  }
+
+  /// Before 2026-12-08 a Super Card statement was read as a Deposit Card's (`freedom-…`, account
+  /// `freedom-deposit`): imported again it would count twice. This install's old file of the same
+  /// period goes, only when it holds exactly the same rows (a real Deposit Card statement of the
+  /// same days never does).
+  static func dropOldSuperCardCopy(of lines: [String], at old: URL) {
+    let rows = { (lines: [String]) in
+      lines.dropFirst().compactMap { line -> String? in
+        guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return nil }
+        return "\(row["date"] ?? "")|\(row["seq"] ?? "")|\(row["body"] ?? "")"
+      }.sorted()
+    }
+    var coordination: NSError?
+    NSFileCoordinator().coordinate(writingItemAt: old, options: .forDeleting, error: &coordination) { url in
+      guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+      let oldLines = text.split(separator: "\n").map(String.init)
+      guard oldLines.first?.contains(#""statement":"freedom-deposit""#) == true, rows(oldLines) == rows(lines) else { return }
+      try? FileManager.default.removeItem(at: url)
+    }
   }
 }
 
