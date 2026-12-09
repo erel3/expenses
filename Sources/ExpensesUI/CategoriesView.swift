@@ -191,7 +191,11 @@ struct CategoryEditor: View {
             TextField("Name", text: $name)
           }
         } footer: {
-          if merges { Text("“\(newName)” exists: its payments and this one's become one category.").foregroundStyle(.orange) }
+          if newName == "other" {
+            Text("Other is there already: pick it in a payment's or shop's category list.").foregroundStyle(.orange)
+          } else if merges {
+            Text("“\(newName)” exists: its payments and this one's become one category.").foregroundStyle(.orange)
+          }
         }
         Section("Icon") {
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 36))], spacing: 10) {

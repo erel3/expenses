@@ -60,6 +60,16 @@ final class LedgerTests: XCTestCase {
       .contains(#""all":true"#), true)
   }
 
+  /// A shop put in Other on purpose (nobody can sort it) is sorted: no longer asked about.
+  func testAShopPutInOtherIsNoLongerUncategorized() throws {
+    let text = #"{"time":"2026-11-11T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 000 ₸\nWOLT\nДоступно: 1 ₸"}"#
+    XCTAssertEqual(Ledger.uncategorized(Parser().reparse(text)).map(\.key), ["WOLT"])
+    let other = #"{"time":"2026-11-20T00:00:00+05:00","edit":"category","merchant":"WOLT","value":"other"}"#
+    let pushes = Parser().reparse(text, edits: other)
+    XCTAssertEqual(pushes.map(\.shownCategory), ["other"])
+    XCTAssertEqual(Ledger.uncategorized(pushes).count, 0)
+  }
+
   func testSearchFindsShopsAndPaymentsInEveryMonth() throws {
     let parser = Parser()
     let kaspi = { (time: String, body: String) in

@@ -24,11 +24,13 @@ public final class Feed {
   /// `categories`), "other" last.
   public var categoryList: [ExpenseCategory]
   /// The names a correction can pick, in that order.
-  /// The pickers' names: the owner's, then the ones only a bank gave ("transfers", "fees":
-  /// a payment moved out of one could not go back, owner 2026-12-09), then "other".
+  /// The pickers' names: the owner's, then the ones a bank gives ("transfers", "fees", "cash",
+  /// always, and any other one seen), then "other": any payment moves between all of them (owner
+  /// 2026-12-09; one moved out of a bank's could not go back).
   public var categories: [String] {
     let made = categoryList.map(\.name).filter { $0 != "other" }
-    let given = overview().categoryMonths.keys.filter { $0 != "other" && !made.contains($0) }.sorted()
+    let seen = Set(overview().categoryMonths.keys).union(["transfers", "fees", "cash"])
+    let given = seen.filter { $0 != "other" && !made.contains($0) }.sorted()
     return made + given + ["other"]
   }
   /// Each category's look, by name: the environment's `categoryLooks`.

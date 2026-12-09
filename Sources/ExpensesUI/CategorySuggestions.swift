@@ -239,7 +239,9 @@ struct CategorySuggestionsView: View {
           if picks[shop.key] == nil {
             Text(!ModelSuggestion.isAvailable ? "Category" : asked.contains(start) ? "No suggestion" : "Asking…").tag("")
           }
-          ForEach(CategorySuggestions.choices(feed.categories), id: \.self) { name in
+          // Every category (the model is asked only among the owner's); Other: a shop nobody can
+          // sort, put there on purpose, stops being asked about.
+          ForEach(feed.categories, id: \.self) { name in
             Label(name.capitalized, systemImage: CategoryStyle(name, look: feed.looks[name]).symbol).tag(name)
           }
         }
