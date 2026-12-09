@@ -64,14 +64,21 @@ public enum StatementImport {
       }
     }
     if let error = coordination ?? failure { throw error }
-    if statement == "freedom-super" { dropOldSuperCardCopy(of: lines, at: folder.appending(path: "freedom-\(from)_\(to)\(language)-\(id).json")) }
+    if statement == "freedom-super" {
+      // Any install's: the app reinstalled since gets a new install id.
+      let prefix = "freedom-\(from)_\(to)\(language)-"
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+      for name in names where name.hasPrefix(prefix) && name.hasSuffix(".json") {
+        dropOldSuperCardCopy(of: lines, at: folder.appending(path: name))
+      }
+    }
     return Result(file: file, rows: lines.count - 1, from: from, to: to)
   }
 
   /// Before 2026-12-08 a Super Card statement was read as a Deposit Card's (`freedom-…`, account
-  /// `freedom-deposit`): imported again it would count twice. This install's old file of the same
-  /// period goes, only when it holds exactly the same rows (a real Deposit Card statement of the
-  /// same days never does).
+  /// `freedom-deposit`): imported again it would count twice. An old file of the same period, from
+  /// any install, goes only when it holds exactly the same rows (a real Deposit Card statement of
+  /// the same days never does), so nothing it held is lost.
   static func dropOldSuperCardCopy(of lines: [String], at old: URL) {
     let rows = { (lines: [String]) in
       lines.dropFirst().compactMap { line -> String? in
