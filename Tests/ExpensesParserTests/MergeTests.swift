@@ -74,6 +74,13 @@ final class MergeTests: XCTestCase {
     let later = [whole, row(1, "SHOP A", "2026-12-10_2026-12-20"), row(2, "SHOP B", "2026-12-10_2026-12-20")]
     let both = Reparse.reparse(([text] + later).joined(separator: "\n")).entries
     XCTAssertEqual(both.filter { $0.day == "2026-12-10" }.map(\.statement), ["2026-12-10_2026-12-20", "2026-12-10_2026-12-20"])
+
+    // Issued the same day: a year's statement imported before its issue day was kept, and a week's
+    // imported after (the owner's Halyk, 2026-12-09): the one listing the day shows it.
+    let year = #"{"statement":"kaspi-gold","from":"2025-12-10","to":"2026-12-10","issued":"2026-12-10"}"#
+    let week = [partial.replacingOccurrences(of: "2026-12-01", with: "2026-12-04"), row(1, "SHOP A", "2026-12-04_2026-12-10")]
+    let shown = Reparse.reparse(([year] + week).joined(separator: "\n")).entries
+    XCTAssertEqual(shown.map(\.statement), ["2026-12-04_2026-12-10"])
   }
 
   func testLargestRemainderGivesEveryUnitAndAtMostOneExtra() {

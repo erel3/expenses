@@ -236,21 +236,28 @@ public enum Reparse {
     if statements.isEmpty { return lines }
     var owners: [String: String?] = [:]
     let languages: [String?] = ["en", "kz", nil]
+    // How many rows each statement lists on a day: of the statements issued on a day (each lists
+    // it so far), the one listing most of it shows it; a file imported before 2026-12-09 lists none.
+    var listedOn: [String: Int] = [:]
+    for line in lines where line.isStatementRow {
+      if let name = line.statement { listedOn["\(rowAccount(line))|\(name)|\(line["date"].template)", default: 0] += 1 }
+    }
     func owner(_ day: String?, _ account: String) -> String? {
       let key = "\(account)|\(day ?? "undefined")"
       if let known = owners[key] { return known }
       let rank = { (header: Header) in
         "\(header.issued ?? header.to ?? "undefined")|\(header.to ?? "undefined")|\(languages.firstIndex(of: header.language) ?? -1)"
       }
-      // A statement listing the whole day; none: one issued that day (its rows so far).
-      func newest(_ lists: (Header) -> Bool) -> Header? {
+      // A statement listing the whole day; none: of those issued that day, the one listing most of it.
+      func newest(_ lists: (Header) -> Bool, _ rank: (Header) -> String) -> Header? {
         var newest: Header?
         for header in statements where header.account == account && lists(header) {
           if newest == nil || JS.less(rank(newest!), rank(header)) { newest = header }
         }
         return newest
       }
-      let newest = newest { $0.covers(day) } ?? newest { $0.lists(day) }
+      let most = { (header: Header) in String(format: "%09d|", listedOn["\(account)|\(header.name)|\(day ?? "undefined")"] ?? 0) + rank(header) }
+      let newest = newest({ $0.covers(day) }, rank) ?? newest({ $0.lists(day) }, most)
       owners[key] = newest?.name
       return newest?.name
     }
