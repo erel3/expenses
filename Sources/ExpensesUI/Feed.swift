@@ -62,7 +62,7 @@ public final class Feed {
   public var banks: [Bank] = []
   /// What the statement merge did on the last read.
   public var report: [MergeNote] = []
-  /// Deleted, restorable until the purge (Settings → Recently Deleted).
+  /// Deleted within the undo time, restorable (Settings → Recently Deleted).
   public var deleted: [Push] = []
   /// What every amount is shown in (Settings → Currency).
   public var base = Currency.tenge

@@ -23,7 +23,8 @@ public enum StatementImport {
   public static func text(of pdf: URL) throws -> String {
     guard let document = PDFDocument(url: pdf) else { throw LibraryError("\(pdf.lastPathComponent) is not a PDF") }
     let plain = (0..<document.pageCount).map { document.page(at: $0)?.string ?? "" }.joined(separator: "\n")
-    if plain.contains("Kaspi") { return plain }
+    // A Halyk or Freedom statement may name Kaspi in a row (a transfer to a Kaspi card).
+    if plain.contains("Kaspi"), !plain.contains("halykbank.kz"), !plain.contains("bankffin.kz") { return plain }
     var lines = ["layout"]
     for index in 0..<document.pageCount {
       guard let page = document.page(at: index),

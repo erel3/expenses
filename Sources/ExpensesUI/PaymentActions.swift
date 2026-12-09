@@ -128,9 +128,10 @@ private struct FixAmountAlert: ViewModifier {
           push = nil
         }
       } message: {
-        Text(push.map { "\(PaymentActions.name($0)): \(Money.text($0.value ?? 0)) now" } ?? "")
+        // In tenge, whatever the base: a correction is the tenge the bank meant.
+        Text(push.map { "\(PaymentActions.name($0)): \(Money.text($0.tenge ?? $0.value ?? 0, code: Currency.tenge)) now" } ?? "")
       }
-      .onChange(of: push?.id) { text = push.map { String(Int(($0.value ?? 0).rounded())) } ?? "" }
+      .onChange(of: push?.id) { text = push.map { Money.typed($0.tenge ?? $0.value ?? 0) } ?? "" }
   }
 }
 

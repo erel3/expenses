@@ -23,9 +23,17 @@ public enum Money {
   }
 
   /// What was typed as an amount: "1 500,5" or "1500.5" (spaces of any kind dropped, a comma as
-  /// the decimal point); nil when it is no number.
+  /// the decimal point); nil when it is no number ("inf", "nan" and the like too: JSON cannot
+  /// hold them, and writing one stopped the app).
   public static func amount(_ text: String) -> Double? {
-    Double(text.filter { !$0.isWhitespace }.replacingOccurrences(of: ",", with: "."))
+    Double(text.filter { !$0.isWhitespace }.replacingOccurrences(of: ",", with: ".")).flatMap { abs($0) < 1e13 ? $0 : nil }
+  }
+
+  /// An amount as it is typed back: whole, or with its tiyn ("1234,56").
+  public static func typed(_ value: Double) -> String {
+    let tiyn = (value * 100).rounded()
+    if tiyn.truncatingRemainder(dividingBy: 100) == 0 { return String(Int(tiyn / 100)) }
+    return String(format: "%.2f", tiyn / 100).replacingOccurrences(of: ".", with: ",")
   }
 
   /// Whole units (kopecks only add noise to a total), cents under 100 of a currency that has them

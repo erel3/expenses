@@ -20,12 +20,12 @@ extension View {
         item.wrappedValue = nil
       }
     } message: {
-      Text("Gone from every list and total on every device. Settings → Recently Deleted restores it for 7 days, then it is erased.")
+      Text("Gone from every list and total on every device. Settings → Recently Deleted restores it for 7 days.")
     }
   }
 }
 
-/// Deleted payments and notifications, until the purge erases them.
+/// Deleted payments and notifications, restorable for the undo time.
 struct RecentlyDeletedView: View {
   let feed: Feed
   let now: Date

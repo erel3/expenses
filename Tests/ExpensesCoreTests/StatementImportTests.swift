@@ -143,6 +143,37 @@ final class StatementImportTests: XCTestCase {
   /// A Super Card summary counts a refund into "Покупка" (Σ|out| + Σ|in|): read signed, the gap
   /// fell onto a payment in dollars (2,93 $ shown as 1 033 944 ₸). Imported again, the copy read
   /// before as a Deposit Card's goes.
+  /// Payments in another currency get the bank's tenge shared by their rates (2026-12-09 review):
+  /// a Super Card sums a refund into "Покупка" unsigned, so a purchase and its refund share it by
+  /// size, each its own way; a refund in the same Deposit Card statement nets, and no longer
+  /// refuses the statement; a row on the issue day (left out) takes its share out first.
+  func testForeignRowsShareTheBanksTengeEachItsWay() throws {
+    let head = { (card: String, said: String) in
+      "layout\n1\t700.0\t56.7\tВыписка по карте \(card)\n1\t680.0\t56.7\tза период с 01.12.2026 по 08.12.2026\n"
+        + "1\t660.0\t481.7\twww.bankffin.kz\n1\t640.0\t83.2\tДата: 08.12.2026\n1\t300.0\t259.9\tПокупка \(said)₸\n"
+    }
+    let row = { (y: Double, text: String) in "2\t\(y)\t70.1\t\(text)\n" }
+    let rates: [String: [String: Double]] = ["2026-12": ["usd": 0.002]]  // 500 ₸ a dollar
+    let tenge = { (text: String) -> [Double] in
+      Parser().reparse(try Parser.parseStatement(text).joined(separator: "\n"), rates: rates)
+        .filter { $0.currency == "$" }.sorted { $0.time > $1.time }.map { $0.value ?? .nan }
+    }
+
+    let superCard = head("Super Card", "-66,000.00") + row(610, "06.12.2026 -100.00 $ USD Покупка SHOP A")
+      + row(584, "05.12.2026 +30.00 $ USD Покупка Возврат. Отмена покупки SHOP A") + row(558, "04.12.2026 -1,000.00 ₸ KZT Покупка SHOP B")
+    XCTAssertEqual(try tenge(superCard), [50_000, -15_000])
+
+    let refunded = head("Deposit Card", "-40.00") + row(610, "06.12.2026 -10.00 $ USD Покупка SHOP C")
+      + row(584, "05.12.2026 +10.00 $ USD Покупка Возврат. Отмена покупки SHOP C")
+    let both = try tenge(refunded)
+    XCTAssertEqual(both.reduce(0, +), 40, accuracy: 0.001)
+    XCTAssertEqual(both, [5_020, -4_980])
+
+    let issueDay = head("Deposit Card", "-100,000.00") + row(610, "08.12.2026 -100.00 $ USD Покупка SHOP D")
+      + row(584, "06.12.2026 -100.00 $ USD Покупка SHOP E")
+    XCTAssertEqual(try tenge(issueDay), [50_000], "not the issue day's 50 000 too")
+  }
+
   func testASuperCardSummaryCountsRefundsAndItsOldCopyGoes() throws {
     let text = """
       layout

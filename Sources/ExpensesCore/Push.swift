@@ -17,6 +17,8 @@ public struct Push: Codable, Hashable, Sendable {
   /// gives tenge (`kzt`: the amount itself, the bank's conversion, or the balance difference);
   /// the Reader converts for another base. nil: not known (no conversion, no rate yet).
   public var value: Double?
+  /// The parser's tenge when `value` is in another base (Fix Amount corrects tenge); nil: `value` is it.
+  public var tenge: Double?
   public var merchant: String?
   /// "" when the parser has no category for the merchant.
   public var category: String?

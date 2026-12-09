@@ -28,6 +28,8 @@ final class Monitor {
   private var timer: Timer?
   private var lastSnapshot: Snapshot?
   private var reads = 0
+  /// Readings counted as they come from the Reader (in order): only the latest is shown.
+  private var readSerial = 0
 
   init() {
     SubscriptionNotifier.listen()
@@ -90,7 +92,11 @@ final class Monitor {
   }
 
   private func write(_ body: (URL) throws -> Void) {
-    guard let folder else { return }
+    guard let folder else {
+      // Never dropped without a word (a payment typed during launch, iCloud off).
+      feed.problem = "Cannot save yet: the iCloud folder is not ready. Check that iCloud Drive is on, then try again."
+      return
+    }
     do {
       try body(folder)
       read()
@@ -146,10 +152,17 @@ final class Monitor {
     feed.updated = .now
     // Nothing captured yet is no problem: Payments says what to do.
     feed.problem = nil
-    guard !outcome.files.data.isEmpty else { return }
+    guard !outcome.files.data.isEmpty else {
+      handToWidget([])  // a new Mac: the widget shows nothing spent, not "open Expenses"
+      return
+    }
     if let reading = outcome.reading {
       // What the screens look up, made here off the main thread (seconds' worth at 20 years).
+      readSerial += 1
+      let serial = readSerial
       let overview = await Task.detached(priority: .userInitiated) { Overview(reading) }.value
+      // An older reading whose overview took longer never covers a newer one.
+      guard serial == readSerial else { return }
       readShown = true
       feed.show(reading, overview: overview)
       feed.teacher = Teacher(loaded: outcome.loaded)

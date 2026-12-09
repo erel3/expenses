@@ -102,7 +102,9 @@ public enum Statements {
   static let settlement = JSRegex(#"\s*(?:Курсовая разница|Foreign exchange difference|Бағамдық айырма)$"#, fixed: ())
 
   private static let kaspiRowHead = JSRegex(#"^\d\d\.\d\d\.\d\d ([-+]) ([\d\s]+,\d\d) ₸ ?(.*)$"#, fixed: ())
-  private static let kaspiRowForeign = JSRegex(#"^\(([-+]) ([\d\s]+,\d\d) ([A-Z]{3})\)$"#, fixed: ())
+  /// The amount in another currency, on its own line or before the operation on the same one (the
+  /// summary check reads both; PDFKit gives either).
+  private static let kaspiRowForeign = JSRegex(#"^\(([-+]) ([\d\s]+,\d\d) ([A-Z]{3})\)\s*([\s\S]*)$"#, fixed: ())
   private static let spaces = JSRegex(#"\s+"#, "g", fixed: ())
 
   /// A row of a Kaspi Gold statement, its text as PDFKit gives it: "23.11.26 - 14 607,97 ₸ (- 28,74
@@ -115,7 +117,10 @@ public enum Statements {
     guard let head = kaspiRowHead.match(lines[0]), let sign = head[1], let tenge = head[2] else { return nil }
     var parts = ([head[3] ?? ""] + lines.dropFirst()).map(JS.trim).filter { !$0.isEmpty }
     let foreign = kaspiRowForeign.match(parts.first ?? "")
-    if foreign != nil { parts.removeFirst() }
+    if let foreign {
+      let after = foreign[4] ?? ""
+      if after.isEmpty { parts.removeFirst() } else { parts[0] = after }
+    }
     let rest = parts.joined(separator: "\n")
     guard let found = kaspiOp(rest) else { return nil }
     let op = found.op

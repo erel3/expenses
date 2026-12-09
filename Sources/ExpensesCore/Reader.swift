@@ -15,7 +15,7 @@ public struct Reading: Codable, Sendable {
   public var uses: [String: Ledger.Use]
   /// What the statement merge did on this read.
   public var report: [MergeNote] = []
-  /// Deleted, restorable until the purge (Recently Deleted).
+  /// Deleted within the undo time, restorable (Recently Deleted).
   public var deleted: [Push] = []
   /// What every `value` is in (Settings → Currency).
   public var base = Currency.tenge
@@ -33,6 +33,11 @@ public struct Reading: Codable, Sendable {
 public actor Reader {
   private let parser = Parser()
   private var last: Loaded?
+  /// The read before: each waits for it (an actor takes the next call at every `await`, and the
+  /// rates wait would let a newer read finish first and an older one be shown last).
+  private var queue: Task<Outcome, Error>?
+  /// The last read lacked rates (offline): the next one reads again though no file changed.
+  private var lacksRates = false
 
   public init() {}
 
@@ -45,9 +50,19 @@ public actor Reader {
 
   /// Every file in `folder`; `force` reads even when nothing changed (after a statement import).
   public func read(_ folder: URL, force: Bool = false) async throws -> Outcome {
+    let previous = queue
+    let task = Task {
+      _ = try? await previous?.value
+      return try await readInTurn(folder, force: force)
+    }
+    queue = task
+    return try await task.value
+  }
+
+  private func readInTurn(_ folder: URL, force: Bool) async throws -> Outcome {
     let files = ICloud.files(in: folder)
     let loaded = try Library.load(files)
-    guard force || loaded != last else { return Outcome(files: files, loaded: loaded, reading: nil) }
+    guard force || lacksRates || loaded != last else { return Outcome(files: files, loaded: loaded, reading: nil) }
     let reading = await read(loaded)
     last = loaded
     purge(files, loaded)
@@ -63,21 +78,25 @@ public actor Reader {
     #endif
   }
 
-  /// How long a delete can be undone before the purge drops the line from its file.
+  /// How long a delete can be undone (Recently Deleted).
   public static let undoTime: TimeInterval = 7 * 24 * 3600
 
   /// This install's own data files (`…-<id>.json`: one writer, this app) without the lines that
-  /// may go for good. Never another device's file: one writer per file. The Shortcuts-era files
-  /// (no install id in the name) were copied by the Mac and are written by nobody since, so the
-  /// Mac purges them too.
+  /// may go for good: the bank's security codes (built-in Don't save). Never another device's
+  /// file: one writer per file. The Shortcuts-era files (no install id in the name) were copied by
+  /// the Mac and are written by nobody since, so the Mac purges them too.
+  /// A deleted line is never erased, only hidden by its delete (2026-12-09 review): erased, a
+  /// statement imported later found no push to be deleted through and counted its row again, a
+  /// repeat of it counted, a Freedom row's tenge went to the rows left, an undelete from another
+  /// device not synced yet came too late.
   func purge(_ files: ICloud.Files, _ loaded: Loaded, id: String = ICloud.installID) {
     for file in files.data where Self.purges(file.lastPathComponent, id: id) {
       // A plain look first: the coordinated write only when there is something to drop (a write
       // wakes the folder's presenter, and every read would come back here).
       guard let text = try? String(contentsOf: file, encoding: .utf8),
-            Parser.purge(text, edits: loaded.edits, keep: Self.undoTime) != nil else { continue }
+            Parser.purge(text, edits: loaded.edits, keep: .infinity) != nil else { continue }
       try? ICloud.rewrite(file) { text in
-        Parser.purge(text, edits: loaded.edits, keep: Self.undoTime)
+        Parser.purge(text, edits: loaded.edits, keep: .infinity)
       }
     }
   }
@@ -94,11 +113,16 @@ public actor Reader {
       if rates.count > cached.count {
         pushes = parser.reparse(loaded.data, edits: loaded.edits, rules: loaded.rules, rates: rates)
       }
+      lacksRates = wanted.contains { rates[$0] == nil }
+    } else {
+      lacksRates = false
     }
     // This reparse's findings, taken before the network wait below.
     var subscriptions = parser.subscriptions()
     let report = parser.report
-    var deleted = parser.deleted
+    // Restorable for the undo time; after it a delete stays, out of the list.
+    let restorableSince = Date.now.addingTimeInterval(-Self.undoTime)
+    var deleted = parser.deleted.filter { ($0.deletedAt.flatMap(Push.parseTime) ?? .distantPast) > restorableSince }
     let base = Reparse.baseCurrency(edits: loaded.edits)
     var unconverted = 0
     if base != Currency.tenge {
@@ -107,6 +131,7 @@ public actor Reader {
       subscriptions = Converter.convert(subscriptions, to: base, rates: rates)
       deleted = Converter.convert(deleted, to: base, rates: rates)
       unconverted = pushes.filter { $0.amount != nil && $0.value == nil }.count
+      if unconverted > 0 { lacksRates = true }
     }
     var reading = Reading(
       pushes: pushes,

@@ -37,7 +37,8 @@ public enum Library {
   /// The files' texts joined, as they are on this device now: no download asked for or waited on,
   /// a file not there is left out. For an App Intent, which must never wait on iCloud.
   public static func present(_ urls: [URL]) -> String {
-    urls.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+    // swiftlint:disable:next optional_data_string_conversion
+    urls.compactMap { url in (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } }.joined(separator: "\n")
   }
 
   /// `conflicts`: also the lines of iCloud's unresolved conflict versions of the file (two devices
@@ -50,7 +51,10 @@ public enum Library {
     var coordination: NSError?
     NSFileCoordinator(filePresenter: presenter).coordinate(readingItemAt: file, options: [], error: &coordination) { url in
       result = Result {
-        let text = try String(contentsOf: url, encoding: .utf8)
+        // Lossy: a write torn inside a letter (Cyrillic is two bytes) must spoil that line only,
+        // not stop every read of every device.
+        // swiftlint:disable:next optional_data_string_conversion
+        let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
         guard conflicts else { return text }
         let others = (NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? []).compactMap { version in
           try? String(contentsOf: version.url, encoding: .utf8)

@@ -210,7 +210,9 @@ public enum Reparse {
   /// A statement row's payment, in any language: account, day, place in the day, signed amount.
   static func rowKey(_ line: Line) -> String {
     let body = line["body"].template
-    let amount = rowAmount.match(body).map { ($0[1] ?? "") + anySpace.replace($0[2] ?? "", with: "", all: true) + ($0[3] ?? "") } ?? body
+    // A Halyk row's first line is all numbers and codes (tab separated), its words below it.
+    let amount = rowAmount.match(body).map { ($0[1] ?? "") + anySpace.replace($0[2] ?? "", with: "", all: true) + ($0[3] ?? "") }
+      ?? (JS.includes(body, "\t") ? String(body.split(separator: "\n", omittingEmptySubsequences: false)[0]) : body)
     return "\(rowAccount(line))|\(line["date"].template)|\(line["seq"].template)|\(amount)"
   }
 
@@ -377,15 +379,42 @@ public enum Reparse {
           for (index, estimate) in zip(open, estimates) { if let estimate { list[index].kzt = JS.round2(estimate) } }
           continue
         }
-        let rest = spent - rows.reduce(0) { sum, index in sum + (list[index].kzt ?? 0) }
+        // The bank sums some operations unsigned (Σ|out| + Σ|in|: every Перевод, a Super Card's
+        // Покупка): shared out by size, each row keeping its direction.
+        let unsigned = op == "Перевод" || (op == "Покупка" && header.account == "freedom-super")
+        let size = { (value: Double) in unsigned ? abs(value) : value }
+        // The issue day's rows are in the bank's figure, not in the rows kept: their tenge out first.
+        let issueDay = (header.foreignIssueDay?[op]?.array ?? []).map { row -> Double? in
+          let object = row.object ?? [:]
+          guard let month = nearestMonth(object["month"].orEmpty), let rate = rates[month]?[object["currency"].orEmpty.lowercased()],
+                rate > 0 else { return nil }
+          return object["amount"].numeric / rate
+        }
+        if issueDay.contains(where: { $0 == nil }) {
+          for (index, estimate) in zip(open, estimates) { if let estimate { list[index].kzt = JS.round2(estimate) } }
+          continue
+        }
+        let rest = spent - rows.reduce(0) { sum, index in sum + size(list[index].kzt ?? 0) } - issueDay.reduce(0) { $0 + size($1 ?? 0) }
         let weights = estimates.allSatisfy { $0 != nil } ? estimates.map { $0! } : open.map { list[$0].amount ?? .nan }
-        let total = weights.reduce(0, +)
-        if total == 0 || total.isNaN { continue }
-        // In whole tiyn, by the largest remainder: the shares add up to the bank's figure exactly,
-        // and no row takes more than a tiyn of the rounding (deliberately not parse.js, where the
-        // last row took all of it).
-        for (index, tiyn) in zip(open, Self.apportion(JS.round(rest * 100), weights.map { $0 / total })) {
-          list[index].kzt = Double(tiyn) / 100
+        if weights.contains(where: \.isNaN) { continue }
+        let sameWay = unsigned || weights.allSatisfy { $0 >= 0 } || weights.allSatisfy { $0 <= 0 }
+        if sameWay {
+          let total = weights.reduce(0) { $0 + size($1) }
+          if total == 0 { continue }
+          // In whole tiyn, by the largest remainder: the shares add up to the bank's figure exactly,
+          // and no row takes more than a tiyn of the rounding (deliberately not parse.js, where the
+          // last row took all of it).
+          for (index, (tiyn, weight)) in zip(open, zip(Self.apportion(JS.round(rest * 100), weights.map { size($0) / total }), weights)) {
+            list[index].kzt = Double(tiyn) / 100 * (unsigned && weight < 0 ? -1 : 1)
+          }
+        } else {
+          // Out and back (a payment and its refund) netted: each its estimate, the difference to the
+          // bank's figure shared by size.
+          let base = weights.map { JS.round($0 * 100) }
+          let total = weights.reduce(0) { $0 + abs($1) }
+          if total == 0 { continue }
+          let shift = Self.apportion(JS.round(rest * 100) - base.reduce(0, +), weights.map { abs($0) / total })
+          for (index, (tiyn, extra)) in zip(open, zip(base, shift)) { list[index].kzt = (tiyn + Double(extra)) / 100 }
         }
       }
     }
@@ -418,7 +447,10 @@ public enum Reparse {
     let out = list.indices.filter { list[$0].app == "Halyk statement" && list[$0].transfer == true }
     if out.isEmpty { return }
     var arrived: [Double: [Double]] = [:]
-    for entry in list where entry.app != "Halyk statement" && (entry.kind == "own" || entry.kind == "income") {
+    // Money that came IN, on another bank: never an own move out (Kaspi Gold to its Deposit) or a
+    // Halyk notification of money arriving at Halyk.
+    for entry in list where !JS.startsWith(entry.app, "Halyk")
+      && (entry.kind == "income" || (entry.kind == "own" && entry.operation == "Поступление со своего счета")) {
       if let kzt = entry.kzt { arrived[JS.round(abs(kzt) * 100), default: []].append(entry.at) }
     }
     for index in out {

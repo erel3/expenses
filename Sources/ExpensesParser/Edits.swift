@@ -21,7 +21,13 @@ final class Edits {
   /// corrections cover the payments set by hand too.
   private var categoryAt: [String: Double] = [:]
   private var merchantAt: [String: Double] = [:]
-  private var merchantAll: Set<String> = []
+  /// The latest "every payment, the ones set one by one too" rule per merchant: a payment set
+  /// before it went with its shop then, and goes with every later rule of the shop (a later plain
+  /// rule does not hand it its old category back).
+  private var merchantAllAt: [String: Double] = [:]
+  /// Every rename (from, to) and delete (from, nil) of a category, in time order: also for the
+  /// categories no correction gave (a typed payment's, the bank's "transfers"), which keep theirs.
+  private var nameChanges: [(from: String, to: String?)] = []
   var amount: [String: Double] = [:]
   var hidden: [String: Bool] = [:]
   var seen: [String: Bool] = [:]
@@ -73,11 +79,12 @@ final class Edits {
     } else if edit == "category", e["merchant"].truthy, value == .null {
       // A merchant rule with "value": null is taken away (the Categories screen).
       merchant.delete(e["merchant"].orEmpty.uppercased())
+      merchantAllAt[e["merchant"].orEmpty.uppercased()] = nil
     } else if edit == "category", e["merchant"].truthy {
       let key = e["merchant"].orEmpty.uppercased()
       merchant.set(key, value.orEmpty)
       merchantAt[key] = JSTime.at(e["time"])
-      if e["all"] == .bool(true) { merchantAll.insert(key) } else { merchantAll.remove(key) }
+      if e["all"] == .bool(true) { merchantAllAt[key] = JSTime.at(e["time"]) }
     } else if edit == "category-style", e["name"].truthy {
       // The category list itself, in the same time order, so a rename or delete changes only the
       // corrections made before it (a category made again later under the old name is a new one).
@@ -100,12 +107,14 @@ final class Edits {
         styles.set(to, Style(name: to, symbol: into?.symbol ?? style?.symbol, color: into?.color ?? style?.color))
       }
       order = order?.map { $0 == from ? to : $0 }
+      nameChanges.append((from, to))
     } else if edit == "category-delete", e["name"].truthy {
       // Gone; its payments fall back to their merchant's rule, or none.
       let name = e["name"].orEmpty
       category = category.filter { $0.value != name }
       for (key, value) in merchant.entries where value == name { merchant.delete(key) }
       styles.delete(name)
+      nameChanges.append((name, nil))
     } else if edit == "category-order", let names = value?.array {
       order = names.map(\.text)
     } else if edit == "base-currency", value.template.utf8.count == 3, value.template.allSatisfy({ ("A"..."Z").contains($0) }) {
@@ -120,8 +129,8 @@ final class Edits {
       // touches money: a rule made later still reads it and counts it.
       seen[id] = edit == "seen"
     } else if edit == "delete" || edit == "undelete", let id = truthy(id) {
-      // Gone from every list and total on every device; the writer of the line's file purges it
-      // once the undo time is over (`Reparse.purge`).
+      // Gone from every list and total on every device, for good (the line stays: the apps never
+      // erase a deleted one, `Reader.purge`).
       deleted[id] = edit == "delete" ? JSTime.at(e["time"]) : nil
     } else if edit == "subscription", e["merchant"].truthy {
       // The owner's word on whether a merchant's charges are a subscription.
@@ -174,12 +183,16 @@ final class Edits {
     if entry.amount != nil {
       let own = ids.lazy.compactMap { id in self.category[id].map { (value: $0, at: self.categoryAt[id] ?? 0) } }.first
       let rule = merchantCategory(entry)
-      let ruleWins = rule.map { rule in own.map { rule.all && rule.at > $0.at } ?? true } ?? false
+      let ruleWins = rule.map { rule in own.map { (rule.allAt ?? -.infinity) > $0.at } ?? true } ?? false
       let picked = ruleWins ? rule?.value : own?.value
       if own != nil, !ruleWins { entry.handCategory = true }
       if let picked, picked != entry.category {
         entry.category = picked == "other" ? "" : picked
         changed.append("category")
+      } else if picked == nil, var name = entry.category, !name.isEmpty {
+        // ponytail: every rename applies, also to payments typed later under the old name.
+        for change in nameChanges where change.from == name { name = change.to ?? "" }
+        entry.category = name
       }
       if let amount = latest(amount) {
         entry.kzt = amount
@@ -193,7 +206,7 @@ final class Edits {
 
   /// The category the longest merchant correction that fits gives: matched on the name as printed
   /// or as it recurs ("MBE KZ" for 'TOO "MBE KZ"'), up to a word's end.
-  private func merchantCategory(_ entry: Entry) -> (value: String, at: Double, all: Bool)? {
+  private func merchantCategory(_ entry: Entry) -> (value: String, at: Double, allAt: Double?)? {
     guard !merchantLengths.isEmpty else { return nil }
     let names = [(entry.merchant ?? "").uppercased(), entry.recurring ?? recurring(entry.merchant)].filter { !$0.isEmpty }
     var best: (length: Int, order: Int, key: String)?
@@ -209,7 +222,7 @@ final class Edits {
       }
     }
     return best.flatMap { best in
-      merchant[best.key].map { (value: $0, at: merchantAt[best.key] ?? 0, all: merchantAll.contains(best.key)) }
+      merchant[best.key].map { (value: $0, at: merchantAt[best.key] ?? 0, allAt: merchantAllAt[best.key]) }
     }
   }
 

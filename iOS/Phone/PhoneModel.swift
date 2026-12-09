@@ -17,7 +17,7 @@ final class PhoneModel {
   /// No notification saved by this phone yet: the app opens the capture setup.
   private(set) var needsSetup = false
   /// The container's Documents folder, once iCloud handed it over.
-  @ObservationIgnored private var folder: URL?
+  @ObservationIgnored private(set) var folder: URL?
   @ObservationIgnored private var resolving: Task<Void, Never>?
   @ObservationIgnored private let reader = Reader()
   /// The last reading kept on this device: the next launch shows it at once (nil: no store, the
@@ -122,15 +122,17 @@ final class PhoneModel {
       await running.value
       return
     }
+    // Done is said in the same step as the last check of `again` (the main actor's): a read asked
+    // for in between must not wait on a finished task and be dropped.
     let task = Task {
       repeat {
         again = false
         await readNow()
       } while again
+      running = nil
     }
     running = task
     await task.value
-    running = nil
   }
 
   private func readNow() async {

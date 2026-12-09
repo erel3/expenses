@@ -84,14 +84,14 @@ struct RootView: View {
   }
 
   /// Statements the Share extension took: imported, then gone from the inbox (the report says
-  /// what came of each; the bank's app keeps its own copy).
+  /// what came of each; the bank's app keeps its own copy). Without iCloud they wait for it.
   private func takeInbox() {
     let pdfs = StatementInbox.waiting()
     guard !pdfs.isEmpty, !takingInbox else { return }
     takingInbox = true
     Task {
       imported = await model.importStatements(pdfs)
-      StatementInbox.clear(pdfs)
+      if model.folder != nil { StatementInbox.clear(pdfs) }
       takingInbox = false
     }
   }

@@ -228,6 +228,10 @@ extension Statements {
     let unsigned: Set<String> = account == "freedom-super" ? ["Перевод", "Покупка"] : ["Перевод"]
     var tenge = OrderedMap<String, Double>()
     var foreign = OrderedMap<String, Double>()
+    var foreignSigns: [String: Set<Double>] = [:]
+    // Rows in another currency on the issue day: counted in the summary, not kept (the day is
+    // partial), so their share of its tenge is taken out by their rate (`freedomTenge`).
+    var issueDayForeign: [String: [JSON]] = [:]
     var lines: [(date: String, body: String)] = []
     for row in rows {
       let match = freedomHead.match(row.head)
@@ -238,7 +242,13 @@ extension Statements {
       if match[7] == "KZT" {
         tenge.set(op, (tenge[op] ?? 0) + (unsigned.contains(op) ? -abs(value) : value))
       } else {
-        foreign.set(op, (foreign[op] ?? 0) + value)
+        foreign.set(op, (foreign[op] ?? 0) + (unsigned.contains(op) ? -abs(value) : value))
+        foreignSigns[op, default: []].insert(JS.sign(value))
+        if "\(match[3] ?? "")-\(match[2] ?? "")-\(match[1] ?? "")" == issued {
+          issueDayForeign[op, default: []].append(.object([
+            "amount": .number(-value / 100), "currency": .string(match[7] ?? ""), "month": .string("\(match[3] ?? "")-\(match[2] ?? "")")
+          ]))
+        }
       }
       // The line's own text after the operation sits on the row's line, among its details.
       let inline = JS.trim(JS.slice(rest, JS.length(word)))
@@ -259,13 +269,18 @@ extension Statements {
         }
         continue
       }
-      // What the payments in another currency cost, in tenge: the same direction as they went.
-      if rest == 0 || JS.sign(rest) != JS.sign(abroad) { throw StatementError("\(op): the payments in other currencies do not add up") }
+      // What the payments in another currency cost, in tenge: the same direction as they went
+      // (unknown when some went out and some came back: a payment refunded, netted).
+      let mixed = (foreignSigns[op]?.count ?? 0) > 1 && !unsigned.contains(op)
+      if !mixed, rest == 0 || JS.sign(rest) != JS.sign(abroad) {
+        throw StatementError("\(op): the payments in other currencies do not add up")
+      }
       spentAbroad[op] = .number(-rest / 100)
     }
     var header: [String: JSON] = ["statement": .string(account), "from": .string(from), "to": .string(to), "issued": .string(issued)]
     if let code = language.code { header["language"] = .string(code) }
     if !spentAbroad.isEmpty { header["foreign"] = .object(spentAbroad) }
+    if !issueDayForeign.isEmpty { header["foreignIssueDay"] = .object(issueDayForeign.mapValues { .array($0) }) }
     var days = OrderedMap<String, [String]>()
     for line in lines { days.set(line.date, (days[line.date] ?? []) + [line.body]) }
     let isSuper = account == "freedom-super"
@@ -334,6 +349,8 @@ struct Header {
   let issued: String?
   let language: String?
   let foreign: [String: JSON]?
+  /// Rows in another currency on the issue day, left out: {op: [{amount, currency, month}]}.
+  let foreignIssueDay: [String: JSON]?
   /// What tells its rows from another statement's: its period, and its language when not Russian.
   let name: String
 
@@ -344,6 +361,7 @@ struct Header {
     issued = line["issued"].truthy ? line["issued"]?.string : nil
     language = line["language"].truthy ? line["language"].orEmpty : nil
     foreign = line["foreign"]?.object
+    foreignIssueDay = line["foreignIssueDay"]?.object
     name = "\(line["from"].template)_\(line["to"].template)" + (language.map { "-\($0)" } ?? "") + (account == "freedom-super" ? "-super" : "")
   }
 

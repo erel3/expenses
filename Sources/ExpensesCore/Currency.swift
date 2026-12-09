@@ -64,7 +64,10 @@ public enum Converter {
     guard base != Currency.tenge else { return pushes }
     return pushes.map { push in
       var push = push
-      if push.amount != nil { push.value = value(push, base: base, rates: rates) }
+      if push.amount != nil {
+        push.tenge = push.value
+        push.value = value(push, base: base, rates: rates)
+      }
       return push
     }
   }

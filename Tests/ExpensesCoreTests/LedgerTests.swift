@@ -53,9 +53,9 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(passed.map { $0.handCategory == true }, [true, false])
     XCTAssertEqual(parser.reparse(text, edits: [own, shopAll].joined(separator: "\n")).map(\.shownCategory), ["food", "food"])
     XCTAssertEqual(parser.reparse(text, edits: [own, shopAll, ownAgain].joined(separator: "\n")).map(\.shownCategory), ["gifts", "food"])
-    // A plain one after an "all" one: the hand-set payment is passed by again.
+    // A plain one after an "all" one: the payment went with its shop then, and goes on with it.
     XCTAssertEqual(parser.reparse(text, edits: [own, shopAll, edit("4", #""merchant":"WOLT""#, "taxi")].joined(separator: "\n"))
-      .map(\.shownCategory), ["gifts", "taxi"])
+      .map(\.shownCategory), ["taxi", "taxi"])
     XCTAssertEqual(Correction.merchantCategory(merchant: "WOLT", value: "food", handSetToo: true).line(at: .now)
       .contains(#""all":true"#), true)
   }
