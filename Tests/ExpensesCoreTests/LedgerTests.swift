@@ -163,6 +163,19 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(parser.subscriptions(now: try Date("2027-03-01T12:00:00+05:00", strategy: .iso8601)).first?.next, "2027-03-31")
   }
 
+  /// A statement row (date only, written noon +05:00) is on its printed day wherever the device is
+  /// (Los Angeles put the 1st's row on the 30th).
+  func testADateOnlyRowStaysOnItsDayAnywhere() throws {
+    let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+    var row = Push(time: "2026-12-01T12:00:00+05:00", app: "Kaspi statement", title: "", body: "")
+    row.dateOnly = true
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    XCTAssertEqual(calendar.component(.day, from: try XCTUnwrap(row.date(in: zone))), 1)
+    row.dateOnly = nil
+    XCTAssertEqual(calendar.component(.day, from: try XCTUnwrap(row.date(in: zone))), 30, "a moment stays the moment")
+  }
+
   func testCorrectionsWriteWhatParseJSReads() {
     let line = Correction.notOwn(value: "*0001").line(at: Date(timeIntervalSince1970: 0))
     XCTAssertTrue(line.contains(#""edit":"not-own""#) && line.contains(#""value":"*0001""#), line)

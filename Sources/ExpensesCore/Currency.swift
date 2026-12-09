@@ -77,7 +77,9 @@ public enum Converter {
     return subscriptions.map { subscription in
       var subscription = subscription
       let rate = nearest(String(subscription.last.prefix(7)), in: rates)?[Currency.tenge.lowercased()]
-      subscription.value = rate.flatMap { rate in subscription.value.map { round($0 / rate) } }
+      // Charged in the base itself: its own price, as its payments show it ($7.99, not 7.83 $).
+      let own = Currency.code(subscription.currency) == base ? subscription.amount : nil
+      subscription.value = own ?? rate.flatMap { rate in subscription.value.map { round($0 / rate) } }
       subscription.previous = rate.flatMap { rate in subscription.previous.map { round($0 / rate) } }
       return subscription
     }

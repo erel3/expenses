@@ -25,7 +25,7 @@ extension Feed {
 
   /// A shop's payments whose category was set one by one: a shop's category passes them by.
   func handSet(at key: String, except push: Push? = nil) -> Int {
-    history(of: key).count { $0.handCategory == true && ($0.id == nil || $0.id != push?.id) }
+    covered(by: key).count { $0.handCategory == true && ($0.id == nil || $0.id != push?.id) }
   }
 
   /// The payment as the latest read has it (a correction reads everything again), also when a

@@ -95,7 +95,17 @@ public struct Push: Codable, Hashable, Sendable {
   public var isMoneyIn: Bool { kind == "income" || (kind == "own" && operation == "Поступление со своего счета") }
 
   /// `time` carries the phone's offset ("2026-11-20T16:19:56+05:00"); nil for an unreadable line.
-  public var date: Date? { Push.parseTime(time) }
+  /// A row with only a date (a statement's, written as noon +05:00) is noon of that date where the
+  /// device is: west of UTC-7 the written moment fell on the day before (a row of the 1st counted
+  /// in the month before).
+  public var date: Date? { date(in: .current) }
+
+  func date(in zone: TimeZone) -> Date? {
+    guard let date = Push.parseTime(time) else { return nil }
+    guard isDateOnly, time.hasSuffix("+05:00") else { return date }
+    let atNoon = date.addingTimeInterval(5 * 3600)  // the date's noon in UTC
+    return atNoon.addingTimeInterval(-Double(zone.secondsFromGMT(for: atNoon)))
+  }
 
   /// The category to show and group by: the parser leaves unknown merchants with "".
   /// What a list row is known by: the id, which a correction never moves (the whole value would:

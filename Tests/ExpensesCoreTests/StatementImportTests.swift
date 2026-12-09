@@ -134,7 +134,12 @@ final class StatementImportTests: XCTestCase {
     let arrived = #"{"time":"2026-12-04T15:00:00+05:00","app":"Freedom","title":"Пополнение с карты другого банка","subtitle":"","#
       + #""body":"+10 000 ₸\nДоступно 1 ₸\nПополнено Deposit Card **0000"}"#
     let both = Parser().reparse((lines + [arrived]).joined(separator: "\n"))
-    XCTAssertEqual(both.first { $0.app == "Halyk statement" && $0.transfer == true }?.kind, "own")
+    let transfer = try XCTUnwrap(both.first { $0.app == "Halyk statement" && $0.transfer == true })
+    XCTAssertEqual(transfer.kind, "own")
+    // The owner's "not my own account" decides over the match.
+    let answer = #"{"time":"2026-12-09T10:00:00+05:00","edit":"not-own","value":"\#(transfer.ownKey ?? "")"}"#
+    XCTAssertNil(Parser().reparse((lines + [arrived]).joined(separator: "\n"), edits: answer)
+      .first { $0.app == "Halyk statement" && $0.transfer == true }?.kind)
 
     // A total the rows do not make: refused.
     XCTAssertThrowsError(try Parser.parseStatement(text.replacingOccurrences(of: "-11 000,00", with: "-11 000,01")))
@@ -253,5 +258,27 @@ final class StatementImportTests: XCTestCase {
         XCTFail("\(pdf.lastPathComponent): \(error)")
       }
     }
+  }
+}
+
+final class PendingLinesTests: XCTestCase {
+  /// Log Payment without iCloud keeps the notification on the device; the next read with the
+  /// folder moves it into this install's data file, what the rules let through, and keeps nothing.
+  func testKeptNotificationsMoveIntoTheDataFile() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let device = root.appending(path: "device")
+    let folder = root.appending(path: "icloud")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let payment = #"{"time":"2026-12-09T10:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 000 ₸\nSHOP\nДоступно: 1 ₸"}"#
+    let code = #"{"time":"2026-12-09T10:01:00+05:00","app":"Kaspi.kz","title":"Kaspi.kz","subtitle":"","body":"Вы совершаете платеж на 1 000 ₸. Код: 0000"}"#
+    try PendingLines.keep(payment, in: device)
+    try PendingLines.keep(code, in: device)
+    try PendingLines.move(into: folder, rules: "", from: device)
+    let written = try String(contentsOf: ICloud.dataFile(in: folder), encoding: .utf8)
+    XCTAssertTrue(written.contains("SHOP"))
+    XCTAssertFalse(written.contains("Код"), "a security code is never written")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: PendingLines.file(in: device).path))
+    try PendingLines.move(into: folder, rules: "", from: device)  // nothing kept: nothing happens
   }
 }

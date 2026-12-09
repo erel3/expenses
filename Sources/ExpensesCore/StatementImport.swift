@@ -41,6 +41,27 @@ public enum StatementImport {
   }
 
   /// Writes the statement into `folder` (the container). Only the importing install writes it.
+  /// Each PDF read and written off the main thread (PDFKit over hundreds of pages, a coordinated
+  /// write: the window stood still meanwhile), one line per file for the report.
+  public static func run(_ pdfs: [URL], into folder: URL) async -> (lines: [String], imported: Int) {
+    await Task.detached(priority: .userInitiated) {
+      var imported = 0
+      let lines = pdfs.map { pdf in
+        let scoped = pdf.startAccessingSecurityScopedResource()
+        defer { if scoped { pdf.stopAccessingSecurityScopedResource() } }
+        do {
+          let result = try run(pdf, into: folder)
+          imported += 1
+          // No file name: one shared from a bank's app has a made-up one.
+          return "\(result.rows) rows, \(result.from) to \(result.to)"
+        } catch {
+          return "\(pdf.lastPathComponent): \(error.localizedDescription)"
+        }
+      }
+      return (lines, imported)
+    }.value
+  }
+
   public static func run(_ pdf: URL, into folder: URL, id: String = ICloud.installID) throws -> Result {
     let lines = try Parser.parseStatement(text(of: pdf))
     guard let header = lines.first.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }),
@@ -136,5 +157,42 @@ public enum StatementInbox {
 
   public static func clear(_ pdfs: [URL]) {
     for pdf in pdfs { try? FileManager.default.removeItem(at: pdf) }
+  }
+}
+
+/// Notifications Log Payment could not put in iCloud (signed out, Expenses off in iCloud, the
+/// container not ready, a write that failed): kept on the device, one per line, and moved into the
+/// data file by the next read that has the folder. Capture first: a payment is never lost.
+public enum PendingLines {
+  private static let lock = NSLock()
+
+  static func file(in directory: URL) -> URL { directory.appending(path: "pending-notifications.json") }
+
+  public static func keep(_ line: String, in directory: URL = Store.directory) throws {
+    let file = file(in: directory)
+    try lock.withLock {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }
+      let handle = try FileHandle(forWritingTo: file)
+      defer { try? handle.close() }
+      try handle.seekToEnd()
+      try handle.write(contentsOf: Data((line + "\n").utf8))
+    }
+  }
+
+  /// Moves the kept lines into this install's data file in `folder`, those the rules let through
+  /// (read now: they may not have been readable when the line came); gone from the device only
+  /// once written.
+  public static func move(into folder: URL, rules: String, from directory: URL = Store.directory) throws {
+    let file = file(in: directory)
+    try lock.withLock {
+      guard let data = try? Data(contentsOf: file), !data.isEmpty else { return }
+      // swiftlint:disable:next optional_data_string_conversion
+      let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+      for line in lines where Parser.shouldSave(line, rules: rules) {
+        try ICloud.append(line, to: ICloud.dataFile(in: folder))
+      }
+      try FileManager.default.removeItem(at: file)
+    }
   }
 }

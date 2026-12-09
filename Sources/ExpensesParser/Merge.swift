@@ -72,7 +72,15 @@ extension Reparse {
     // names its row takes it before any push goes by the amount alone: deliberately not parse.js,
     // where a push with an unknown name could take the row of a later push that names it.
     let ownDay = { (push: Int) in rowsOf(list[push], list[push].day) }
-    let nextDays = { (push: Int) in [-1, 1].flatMap { rowsOf(list[push], shift(list[push].day, $0)) } }
+    // A push on a day no statement covers is that day's payment, unless it came within hours of
+    // midnight (the statement ends on the 30th, the 30th's push is missing: the 1st's own coffee
+    // must not take the 30th's row and leave the 1st one short, 2026-12-09 review).
+    let nextDays = { (push: Int) -> [Int] in
+      let entry = list[push]
+      let edge = !covered(entry.day, entry.account)
+      let hour = JS.number(JS.slice(entry.time, 11, 13))
+      return [-1, 1].filter { !edge || ($0 == -1 ? hour < 3 : hour >= 21) }.flatMap { rowsOf(entry, shift(entry.day, $0)) }
+    }
     for push in pushes { take(push, ownDay(push), "push folded", needName: true) }
     for push in pushes where matched[push] == nil { take(push, ownDay(push), "push folded", needName: false) }
     for push in pushes where matched[push] == nil { take(push, nextDays(push), "push folded (next to its day)", needName: true) }

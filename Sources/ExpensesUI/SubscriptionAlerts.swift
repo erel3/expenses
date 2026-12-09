@@ -95,14 +95,19 @@ public enum SubscriptionAlerts {
   /// Every reminder still ahead, by id: the whole set is rebuilt on each read, so a charge that
   /// came early (its next one moved on), a changed price, a subscription marked "not one" or
   /// stopped all correct themselves.
+  /// Below iOS's 64 pending notifications, room left for alerts.
+  static let maxReminders = 60
+
   public static func reminders(_ subscriptions: [Subscription], now: Date, calendar: Calendar = .current) -> [String: Reminder] {
-    var out: [String: Reminder] = [:]
+    var soon: [(fires: Date, reminder: Reminder)] = []
     for sub in subscriptions where !sub.isStopped {
       guard let at = reminderDate(sub, calendar: calendar), let fires = calendar.date(from: at), fires > now else { continue }
-      let alert = reminder(sub)
-      out[alert.id] = Reminder(alert: alert, at: at)
+      soon.append((fires, Reminder(alert: reminder(sub), at: at)))
     }
-    return out
+    // iOS keeps 64 pending notifications and drops the rest: the soonest ones (each read makes
+    // the set again, so the later ones come in as these fire).
+    let kept = soon.sorted { $0.fires < $1.fires }.prefix(maxReminders)
+    return Dictionary(kept.map { ($0.reminder.alert.id, $0.reminder) }) { first, _ in first }
   }
 
   /// Shown notifications about a charge that is settled: its subscription's next reminder is

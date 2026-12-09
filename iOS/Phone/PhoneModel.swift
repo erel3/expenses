@@ -66,18 +66,7 @@ final class PhoneModel {
     // Shared in before the first read found the container (the Share extension's inbox at launch).
     if folder == nil { folder = await Task.detached { ICloud.documents }.value }
     guard let folder else { return ImportReport(lines: ["Turn on iCloud Drive for Expenses first"], imported: 0, total: pdfs.count) }
-    var imported = 0
-    let reports = pdfs.map { pdf in
-      let scoped = pdf.startAccessingSecurityScopedResource()
-      defer { if scoped { pdf.stopAccessingSecurityScopedResource() } }
-      do {
-        let result = try StatementImport.run(pdf, into: folder)
-        imported += 1
-        return "\(result.rows) rows, \(result.from) to \(result.to)"
-      } catch {
-        return "\(pdf.lastPathComponent): \(error.localizedDescription)"
-      }
-    }
+    let (reports, imported) = await StatementImport.run(pdfs, into: folder)
     guard imported > 0 else { return ImportReport(lines: reports, imported: 0, total: pdfs.count) }
     await readOnce()
     return ImportReport(lines: reports + ["", MergeNote.summary(feed.report), "Settings → Statement Merge lists every match and drop."],
@@ -156,6 +145,15 @@ final class PhoneModel {
     defer {
       reads -= 1
       feed.isReading = reads > 0
+    }
+    // Notifications Log Payment kept while iCloud was out of reach go in first.
+    do {
+      try await Task.detached {
+        let rules = ICloud.files(in: folder).rules
+        try PendingLines.move(into: folder, rules: (try? Library.read(rules)) ?? Library.present(rules))
+      }.value
+    } catch {
+      feed.problem = "Cannot save the notifications kept on this iPhone yet: \(error.localizedDescription)"
     }
     let outcome: Reader.Outcome
     do {

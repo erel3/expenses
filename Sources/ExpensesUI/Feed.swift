@@ -115,13 +115,17 @@ public final class Feed {
   /// empty when no shop had exactly its name.
   public func payments(of key: String) -> [Push] {
     let exact = history(of: key)
-    if !exact.isEmpty { return exact }
+    return exact.isEmpty ? covered(by: key) : exact
+  }
+  /// Every payment a merchant rule of `key` moves: the shops whose name starts with it up to a
+  /// word's end (what "every payment of the shop" says it moves, and counts).
+  public func covered(by key: String) -> [Push] {
     let rule = key.uppercased()
     let isWord = { (character: Character?) in character.map { $0.isLetter || $0.isNumber } ?? false }
-    let covered = overview().shops.filter { shop, _ in
+    let shops = overview().shops.filter { shop, _ in
       shop.hasPrefix(rule) && !(isWord(rule.last) && isWord(shop.dropFirst(rule.count).first))
     }
-    return Ledger.newestFirst(covered.values.flatMap { $0 })
+    return shops.count == 1 ? shops.first!.value : Ledger.newestFirst(shops.values.flatMap { $0 })
   }
   public var ownQuestions: [OwnQuestion] { overview().ownQuestions }
   /// What no rule took and nobody looked at, newest first: the Notifications badge and the

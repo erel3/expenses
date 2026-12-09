@@ -109,16 +109,7 @@ final class Monitor {
   /// Then reads, and adds what the merge did.
   func importStatements(_ pdfs: [URL]) async -> ImportReport {
     guard let folder else { return ImportReport(lines: ["iCloud Drive is off for Expenses"], imported: 0, total: pdfs.count) }
-    var imported = 0
-    let reports = pdfs.map { pdf in
-      do {
-        let result = try StatementImport.run(pdf, into: folder)
-        imported += 1
-        return "\(pdf.lastPathComponent): \(result.rows) rows, \(result.from) to \(result.to)"
-      } catch {
-        return "\(pdf.lastPathComponent): \(error.localizedDescription)"
-      }
-    }
+    let (reports, imported) = await StatementImport.run(pdfs, into: folder)
     guard imported > 0 else { return ImportReport(lines: reports, imported: 0, total: pdfs.count) }
     await readNow()
     return ImportReport(lines: reports + ["", MergeNote.summary(feed.report), "Settings → Statement Merge lists every match and drop."],

@@ -154,7 +154,7 @@ struct CategoryGrid: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if every, let key = Feed.shopKey(push) {
-            let count = feed.history(of: key).count
+            let count = feed.covered(by: key).count
             let handSet = feed.handSet(at: key, except: push)
             Label("Moves every payment of this shop (\(count)), and the ones to come", systemImage: "square.stack")
               .font(.subheadline).foregroundStyle(.secondary)

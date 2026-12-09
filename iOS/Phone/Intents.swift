@@ -23,13 +23,25 @@ struct LogPaymentIntent: AppIntent {
   }
 
   func perform() async throws -> some IntentResult {
-    guard let folder = ICloud.documents else { throw LibraryError("Turn on iCloud Drive for Expenses") }
     let line = Capture.notificationLine(notification)
+    // No iCloud (signed out, Expenses off in it, not ready yet): kept on the phone, moved in by the
+    // next read that has the folder (`PendingLines`). Built-in Don't save rules still apply.
+    guard let folder = ICloud.documents else {
+      if Parser.shouldSave(line) { try PendingLines.keep(line) }
+      return .result()
+    }
     // A security code (a Don't save rule, built-in or own) leaves no trace: not written, not read.
-    // The rules are read even when that waits on iCloud: a code must never slip past an own rule.
-    let rules = (try? Library.read(ICloud.files(in: folder).rules)) ?? ""
+    // The rules are read even when that waits on iCloud: a code must never slip past an own rule;
+    // unreadable, the copies this phone has.
+    let files = ICloud.files(in: folder)
+    let rules = (try? Library.read(files.rules)) ?? Library.present(files.rules)
     if !Parser.shouldSave(line, rules: rules) { return .result() }
-    try ICloud.append(line, to: ICloud.dataFile(in: folder))
+    do {
+      try ICloud.append(line, to: ICloud.dataFile(in: folder))
+    } catch {
+      try PendingLines.keep(line)
+      return .result()
+    }
     await PhoneModel.shared.show(saved: line, rules: rules, folder: folder)
     await PhoneModel.shared.refresh()
     return .result()

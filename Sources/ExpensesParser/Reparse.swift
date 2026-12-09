@@ -24,6 +24,9 @@ public enum Reparse {
   struct Line {
     let fields: [String: JSON]
     let index: Int
+    /// Which file of its statement it came from: the same statement imported on two devices is two
+    /// files of one name; the first read is the one shown (`ownRows`).
+    var copy = 0
     subscript(key: String) -> JSON? { fields[key] }
     var app: String? { fields["app"]?.string }
     var isStatementRow: Bool { Entry.statementApps[fields["app"].template] != nil }
@@ -41,6 +44,7 @@ public enum Reparse {
   /// write permission) and security codes a Don't save rule covers are no push.
   static func lines(_ text: String, rules: RuleSet) -> Lines {
     var out = Lines()
+    var copies: [String: Int] = [:]
     for line in JS.split(text) {
       let line = String(line)
       if JS.trim(line).isEmpty { continue }
@@ -57,10 +61,16 @@ public enum Reparse {
         continue
       }
       if fields["statement"].truthy, !fields["app"].truthy {
-        out.statements.append(Header(fields))
+        // One name per period and language; the account tells a Kaspi from a Halyk one.
+        let header = Header(fields)
+        let key = "\(header.account)|\(header.name)"
+        copies[key] = copies[key].map { $0 + 1 } ?? 0
+        if copies[key] == 0 { out.statements.append(header) }
         continue
       }
-      out.lines.append(Line(fields: fields, index: out.lines.count))
+      var read = Line(fields: fields, index: out.lines.count)
+      if let name = read.statement, let copy = copies["\(rowAccount(read))|\(name)"] { read.copy = copy }
+      out.lines.append(read)
     }
     return out
   }
@@ -122,7 +132,7 @@ public enum Reparse {
       }
     }
     // After the corrections: a Kaspi Gold top-up is the owner's own by their answer.
-    halykOwnTransfers(&kept)
+    halykOwnTransfers(&kept, own: edits.own, notOwn: edits.notOwn)
     return Result(entries: kept + read.unreadable, report: report, deleted: deleted, captured: pushes.captured)
   }
 
@@ -242,7 +252,7 @@ public enum Reparse {
     func mine(_ line: Line) -> Bool {
       guard line.isStatementRow, line["statement"].truthy else { return true }
       let own = owner(line["date"]?.string, rowAccount(line))
-      return own == nil || own == line.statement
+      return (own == nil || own == line.statement) && line.copy == 0
     }
     let kept = lines.filter(mine)
     let rowText = { (line: Line) in "\(line["date"].template)|\(line["seq"].template)|\(line["body"].template)" }
@@ -443,9 +453,12 @@ public enum Reparse {
   /// coming in as the owner's own or as income within a day, it was the owner's own move (a salary
   /// sent on to Kaspi Gold: 8 of 9 in the owner's 2026 statement), not spending. Each money-in
   /// answers one transfer; the rest stay spending, as a transfer with no card named does.
-  static func halykOwnTransfers(_ list: inout [Entry]) {
+  /// Each such transfer answers to "halyk:<its id>" like a card (`ownKey`): the owner's own / not
+  /// own (the payment's menu) decides over the match.
+  static func halykOwnTransfers(_ list: inout [Entry], own: Set<String>, notOwn: Set<String>) {
     let out = list.indices.filter { list[$0].app == "Halyk statement" && list[$0].transfer == true }
     if out.isEmpty { return }
+    for index in out { list[index].ownKey = "halyk:" + (list[index].id ?? "") }
     var arrived: [Double: [Double]] = [:]
     // Money that came IN, on another bank: never an own move out (Kaspi Gold to its Deposit) or a
     // Halyk notification of money arriving at Halyk.
@@ -454,7 +467,9 @@ public enum Reparse {
       if let kzt = entry.kzt { arrived[JS.round(abs(kzt) * 100), default: []].append(entry.at) }
     }
     for index in out {
-      guard let kzt = list[index].kzt else { continue }
+      let answer = list[index].ownKey ?? ""
+      if own.contains(answer) { list[index].kind = "own" }
+      guard !own.contains(answer), !notOwn.contains(answer), let kzt = list[index].kzt else { continue }
       let key = JS.round(abs(kzt) * 100)
       // Statement rows are dated noon; a day either side, as the merge allows.
       guard let match = arrived[key]?.firstIndex(where: { abs($0 - list[index].at) <= 1.5 * JSTime.day }) else { continue }
