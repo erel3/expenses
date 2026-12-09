@@ -67,7 +67,7 @@ extension Library {
   /// A statement file is written whole, once: never appended, so never a conflict to take lines from.
   static func isStatement(_ file: URL) -> Bool {
     let name = file.lastPathComponent
-    return name.hasPrefix("kaspi-") || name.hasPrefix("freedom-")
+    return name.hasPrefix("kaspi-") || name.hasPrefix("freedom-") || name.hasPrefix("halyk-")
   }
 }
 

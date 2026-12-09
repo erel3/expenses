@@ -73,7 +73,7 @@ public struct Entry: Hashable, Sendable {
   var at: Double { JSTime.at(time) }
 
   /// A statement's rows, by the app their lines carry, and the account they are of.
-  static let statementApps = ["Kaspi statement": "kaspi-gold", "Freedom statement": "freedom-deposit"]
+  static let statementApps = ["Kaspi statement": "kaspi-gold", "Freedom statement": "freedom-deposit", "Halyk statement": "halyk"]
 
   /// What the parser itself writes: dropped from a line read again, computed anew.
   static let derived: Set<String> = [
@@ -145,6 +145,7 @@ public struct Entry: Hashable, Sendable {
         case "Manual": manual(entry)
         case "Kaspi statement": Statements.kaspiRow(entry.body)
         case "Freedom statement": Statements.freedomRow(entry.body)
+        case "Halyk statement": Statements.halykRow(entry.body)
         default: nil
         }
       }

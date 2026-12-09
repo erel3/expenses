@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.pdf]
     panel.allowsMultipleSelection = true
-    panel.message = "Kaspi Gold or Freedom Deposit Card statements (PDF, any language)"
+    panel.message = "Kaspi Gold, Freedom or Halyk statements (PDF, any language)"
     guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
     Task {
       let report = await monitor.importStatements(panel.urls)

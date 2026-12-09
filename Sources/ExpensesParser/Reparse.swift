@@ -108,6 +108,7 @@ public enum Reparse {
     foreignInTenge(&list)
     var folded = mergeStatements(list, read.statements, &report)
     freedomTenge(&folded, read.statements, read.lines, rates: rates, now: now)
+    halykTenge(&folded, rates: rates)
     var kept: [Entry] = []
     var deleted: [Entry] = []
     for var entry in folded {
@@ -120,6 +121,8 @@ public enum Reparse {
         kept.append(entry)
       }
     }
+    // After the corrections: a Kaspi Gold top-up is the owner's own by their answer.
+    halykOwnTransfers(&kept)
     return Result(entries: kept + read.unreadable, report: report, deleted: deleted, captured: pushes.captured)
   }
 
@@ -385,6 +388,46 @@ public enum Reparse {
           list[index].kzt = Double(tiyn) / 100
         }
       }
+    }
+  }
+
+  /// A Halyk row that moved another sub-account's money (dollars spent abroad) has no tenge on the
+  /// statement: its amount at its month's rate (the nearest month's), else none (Reader fetches
+  /// the month and reads again).
+  static func halykTenge(_ list: inout [Entry], rates: [String: [String: Double]]) {
+    let months = JS.sorted(Array(rates.keys))
+    for index in list.indices where list[index].app == "Halyk statement" && list[index].kzt == nil {
+      guard let amount = list[index].amount, let currency = list[index].currency else { continue }
+      let code = currencyCodes[currency] ?? currency.lowercased()
+      let month = JS.slice(list[index].time, 0, 7)
+      // ponytail: the nearest month by a scan of every month, per row; a few rows abroad.
+      let nearest = rates[month] != nil ? month : months.min { distance($0, month) < distance($1, month) }
+      guard let nearest, let rate = rates[nearest]?[code], rate > 0 else { continue }
+      list[index].kzt = JS.round2(amount / rate)
+    }
+    func distance(_ a: String, _ b: String) -> Double {
+      abs((JS.number(JS.slice(a, 0, 4)) * 12 + JS.number(JS.slice(a, 5, 7))) - (JS.number(JS.slice(b, 0, 4)) * 12 + JS.number(JS.slice(b, 5, 7))))
+    }
+  }
+
+  /// A Halyk "transfer to another card" names no card: when another account shows the same tenge
+  /// coming in as the owner's own or as income within a day, it was the owner's own move (a salary
+  /// sent on to Kaspi Gold: 8 of 9 in the owner's 2026 statement), not spending. Each money-in
+  /// answers one transfer; the rest stay spending, as a transfer with no card named does.
+  static func halykOwnTransfers(_ list: inout [Entry]) {
+    let out = list.indices.filter { list[$0].app == "Halyk statement" && list[$0].transfer == true }
+    if out.isEmpty { return }
+    var arrived: [Double: [Double]] = [:]
+    for entry in list where entry.app != "Halyk statement" && (entry.kind == "own" || entry.kind == "income") {
+      if let kzt = entry.kzt { arrived[JS.round(abs(kzt) * 100), default: []].append(entry.at) }
+    }
+    for index in out {
+      guard let kzt = list[index].kzt else { continue }
+      let key = JS.round(abs(kzt) * 100)
+      // Statement rows are dated noon; a day either side, as the merge allows.
+      guard let match = arrived[key]?.firstIndex(where: { abs($0 - list[index].at) <= 1.5 * JSTime.day }) else { continue }
+      arrived[key]?.remove(at: match)
+      list[index].kind = "own"
     }
   }
 

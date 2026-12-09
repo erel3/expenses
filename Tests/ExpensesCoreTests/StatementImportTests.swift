@@ -74,6 +74,72 @@ final class StatementImportTests: XCTestCase {
 
   /// A Freedom Super Card statement (made up): the operation of a row on hold wraps onto a second
   /// line ("Сумма в" / "обработке …", 6 pt under it), and the summary prints that amount unsigned.
+  /// A Halyk account statement (made up, laid out as the bank's): one line per row, the description
+  /// wrapped under it (a long shop name starting left of the column), checked against the totals per
+  /// currency; a card row abroad takes the sub-account the totals say (dollars), a fee row the
+  /// tenge one. A transfer to another card that arrives elsewhere as the owner's own is not spent.
+  func testAHalykStatementIsRead() throws {
+    let rows = [
+      // date, y, description lines, amount, currency, in, out, fee, account, marker
+      ("01.12.2026", 426.0, ["Операция оплаты у", "коммерсанта KINO.KZ"], "-1 000,00", "KZT", "0,00", "-1 000,00", "0,00", "000000******0000", ""),
+      ("02.12.2026", 395.0, ["Операция оплаты у", "коммерсанта", "HANHOAKEONEKTEU(JOO)"], "-5 000,00", "KRW", "0,00", "-3,40", "0,00",
+       "000000******0000", ""),
+      ("03.12.2026", 364.0, ["Ежемесячная комиссия за", "обслуживание карточки"], "0,00", "", "0,00", "0,00", "-1 000,00", "000000******0000", ""),
+      ("04.12.2026", 333.0, ["Перевод на другую карту"], "-10 000,00", "KZT", "0,00", "-10 000,00", "0,00", "KZ00000000000000000", "(KZT)"),
+      ("05.12.2026", 302.0, ["Поступление перевода"], "5 000,00", "KZT", "5 000,00", "0,00", "0,00", "KZ00000000000000000", "(KZT)")
+    ]
+    var text = """
+      layout
+      1\t792.0\t340.0\tАО "Народный Банк Казахстана"
+      1\t780.0\t340.0\twww.halykbank.kz
+      1\t700.0\t25.0\tПериод выписки: с 01.12.2026 по 08.12.2026
+      1\t690.0\t25.0\tФИО: TEST Дата формирования выписки: 09.12.2026
+      1\t464.0\t32.3\tВсего:
+      1\t451.5\t35.9\tKZT
+      1\t451.5\t325.8\t5 000,00
+      1\t451.5\t388.1\t-11 000,00
+      1\t451.5\t447.6\t-1 000,00
+      1\t439.0\t35.6\tUSD
+      1\t439.0\t330.8\t0,00
+      1\t439.0\t395.1\t-3,40
+      1\t439.0\t457.9\t0,00
+
+      """
+    for row in rows {
+      let (date, y, lines, amount, code, credit, debit, fee, account, marker) = row
+      text += "1\t\(y)\t25.6\t\(date)\n1\t\(y)\t72.1\t\(date)\n"
+      for (index, line) in lines.enumerated() { text += "1\t\(y - 9.2 * Double(index))\t\(index == 2 ? 99.8 : 125.0)\t\(line)\n" }
+      text += "1\t\(y)\t225.0\t\(amount)\n"
+      if !code.isEmpty { text += "1\t\(y)\t278.0\t\(code)\n" }
+      text += "1\t\(y)\t330.0\t\(credit)\n1\t\(y)\t395.0\t\(debit)\n1\t\(y)\t455.0\t\(fee)\n1\t\(y)\t495.0\t\(account)\n"
+      if !marker.isEmpty { text += "1\t\(y - 9.2)\t523.0\t\(marker)\n" }
+    }
+    let lines = try Parser.parseStatement(text)
+    XCTAssertTrue(lines[0].contains(#""statement":"halyk""#) && lines[0].contains(#""from":"2026-12-01""#), lines[0])
+    XCTAssertEqual(lines.count, 6)
+    XCTAssertTrue(lines.contains { $0.contains(#"-5 000,00\tKRW\t0,00\t-3,40\t0,00\tUSD\nОперация оплаты у коммерсанта HANHOAKEONEKTEU(JOO)"#) })
+    XCTAssertTrue(lines.contains { $0.contains(#"\t-1 000,00\tKZT\nЕжемесячная"#) })
+
+    let pushes = Parser().reparse(lines.joined(separator: "\n"), rates: ["2026-12": ["usd": 0.002]])
+    let read = pushes.sorted { $0.time < $1.time }.map { [$0.merchant ?? "", $0.shownCategory, $0.kind ?? "", String(Int($0.value ?? -1))] }
+    XCTAssertEqual(read, [
+      ["KINO.KZ", "other", "", "1000"],
+      ["HANHOAKEONEKTEU(JOO)", "other", "", "1700"],
+      ["Ежемесячная комиссия за обслуживание карточки", "fees", "", "1000"],
+      ["Перевод на другую карту", "transfers", "", "10000"],
+      ["Поступление перевода", "other", "income", "5000"]
+    ])
+
+    // The 10 000 arrives on another card as the owner's own: not spent.
+    let arrived = #"{"time":"2026-12-04T15:00:00+05:00","app":"Freedom","title":"Пополнение с карты другого банка","subtitle":"","#
+      + #""body":"+10 000 ₸\nДоступно 1 ₸\nПополнено Deposit Card **0000"}"#
+    let both = Parser().reparse((lines + [arrived]).joined(separator: "\n"))
+    XCTAssertEqual(both.first { $0.app == "Halyk statement" && $0.transfer == true }?.kind, "own")
+
+    // A total the rows do not make: refused.
+    XCTAssertThrowsError(try Parser.parseStatement(text.replacingOccurrences(of: "-11 000,00", with: "-11 000,01")))
+  }
+
   /// A Super Card summary counts a refund into "Покупка" (Σ|out| + Σ|in|): read signed, the gap
   /// fell onto a payment in dollars (2,93 $ shown as 1 033 944 ₸). Imported again, the copy read
   /// before as a Deposit Card's goes.

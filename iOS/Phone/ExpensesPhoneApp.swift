@@ -42,7 +42,7 @@ struct RootView: View {
       } header: {
         Text("Statements")
       } footer: {
-        Text("Kaspi Gold or Freedom statements, PDF in any language. Or share one from the bank's app to Expenses.")
+        Text("Kaspi Gold, Freedom or Halyk statements, PDF in any language. Or share one from the bank's app to Expenses.")
       }
       Section {
         Toggle("Notify About Subscriptions", isOn: Binding(get: { notifies }, set: {

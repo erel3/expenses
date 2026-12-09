@@ -11,7 +11,7 @@ extension Statements {
   /// statements gets the same ids and two identical coffees stay two. The day the statement was
   /// issued on is partial: its rows are left out. Throws on anything else.
   public static func parse(_ text: String) throws -> [JSON] {
-    if text.hasPrefix(layout) { return try parseFreedom(text) }
+    if text.hasPrefix(layout) { return try JS.includes(text, "halykbank.kz") ? parseHalyk(text) : parseFreedom(text) }
     let all = text.components(separatedBy: "\n").map(JS.trim)
     let full = all.joined(separator: "\n")
     guard JS.includes(full, "Kaspi Gold") else { throw StatementError("not a Kaspi Gold statement") }
@@ -274,7 +274,7 @@ extension Statements {
                                         account: isSuper ? account : nil)
   }
 
-  private static let spacesAll = JSRegex(#"\s+"#, "g", fixed: ())
+  static let spacesAll = JSRegex(#"\s+"#, "g", fixed: ())
 
   // MARK: Anonymize
 
@@ -356,5 +356,144 @@ struct Header {
   func covers(_ day: String?) -> Bool {
     guard let day, let from, let to, !JS.less(day, from) else { return false }
     return JS.less(day, to) || (issued.map { day == to && JS.less(to, $0) } ?? false)
+  }
+}
+
+// MARK: Halyk
+
+extension Statements {
+  /// A Halyk Bank account statement (halykbank.kz, "transaction-report.pdf") in Russian, English or
+  /// Kazakh: what its period, issue day and totals are called, and the descriptions it gives an
+  /// operation (the bank's text, in the statement's language).
+  struct HalykLanguage {
+    var code: String?
+    var period: JSRegex
+    var issued: JSRegex
+    var total: String
+  }
+
+  static let halykLanguages: [HalykLanguage] = [
+    HalykLanguage(period: JSRegex(#"Период выписки: с (\d\d)\.(\d\d)\.(\d{4}) по (\d\d)\.(\d\d)\.(\d{4})"#, fixed: ()),
+                  issued: JSRegex(#"Дата формирования выписки: (\d\d)\.(\d\d)\.(\d{4})"#, fixed: ()), total: "Всего:"),
+    HalykLanguage(code: "en", period: JSRegex(#"Period of statement: between (\d\d)\.(\d\d)\.(\d{4}) and (\d\d)\.(\d\d)\.(\d{4})"#, fixed: ()),
+                  issued: JSRegex(#"Date of statement: (\d\d)\.(\d\d)\.(\d{4})"#, fixed: ()), total: "Total:"),
+    HalykLanguage(code: "kz",
+                  period: JSRegex(#"Үзінді көшірменің кезеңі: бастап (\d\d)\.(\d\d)\.(\d{4}) дейін (\d\d)\.(\d\d)\.(\d{4})"#, fixed: ()),
+                  issued: JSRegex(#"Үзінді көшірме жасақталған күн: (\d\d)\.(\d\d)\.(\d{4})"#, fixed: ()), total: "Барлығы:")
+  ]
+
+  private static let halykDate = JSRegex(#"^\d\d\.\d\d\.\d{4}$"#, fixed: ())
+  private static let halykNumber = JSRegex(#"^-?\d[\d\s]*,\d\d$"#, fixed: ())
+  private static let halykCode = JSRegex(#"^[A-Z]{3}$"#, fixed: ())
+  private static let halykMarker = JSRegex(#"^\(([A-Z]{3})\)$"#, fixed: ())
+
+  /// A Halyk statement (the layout: PDFKit's plain text interleaves its rows after the first page)
+  /// -> a header {"statement": "halyk", "from", "to", "issued", "language"?} and one line per row
+  /// {"app": "Halyk statement", …}, its body "date\tamount\tcurrency\tin\tout\tfee\taccount
+  /// currency" and the description. A row is one printed line (its date in the first column) and the
+  /// description wrapped under it; the account it moved on is a multi-currency one, the sub-account
+  /// printed under the card or account number ("(KZT)") except for card rows: those are given the
+  /// sub-account the bank's totals ("Всего:", in, out and fee per currency, to the tiyn) say, a
+  /// whole group (fees, or one payment currency) at a time. Anything that does not add up throws.
+  static func parseHalyk(_ text: String) throws -> [JSON] {
+    let pieces = JS.slice(text, JS.length(layout)).components(separatedBy: "\n").filter { !$0.isEmpty }.map { line in
+      let parts = line.components(separatedBy: "\t")
+      return Piece(page: JS.number(parts[0]), y: parts.count > 1 ? JS.number(parts[1]) : .nan,
+                   x: parts.count > 2 ? JS.number(parts[2]) : .nan, text: parts.dropFirst(3).joined(separator: "\t"))
+    }
+    let full = pieces.map(\.text).joined(separator: "\n")
+    guard let language = halykLanguages.first(where: { $0.period.test(full) }), let period = language.period.match(full) else {
+      throw StatementError("no statement period found")
+    }
+    let from = "\(period[3] ?? "")-\(period[2] ?? "")-\(period[1] ?? "")"
+    let to = "\(period[6] ?? "")-\(period[5] ?? "")-\(period[4] ?? "")"
+    let issued = language.issued.match(full).map { "\($0[3] ?? "")-\($0[2] ?? "")-\($0[1] ?? "")" } ?? to
+    let cents = { (text: String) in JS.round(JS.number(text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")) * 100) }
+
+    // The totals: under "Всего:", a currency per line with what came in, went out, and the fees.
+    guard let total = pieces.first(where: { $0.text == language.total }) else { throw StatementError("no totals found") }
+    var totals = OrderedMap<String, [Double]>()
+    var last = total.y
+    for code in pieces.filter({ $0.page == total.page && $0.x < 60 && $0.y < total.y && halykCode.test($0.text) }).sorted(by: { $0.y > $1.y }) {
+      guard last - code.y < 16 else { break }
+      let numbers = pieces.filter { $0.page == code.page && abs($0.y - code.y) < 1 && halykNumber.test($0.text) }.sorted { $0.x < $1.x }
+      guard numbers.count == 3 else { throw StatementError("\(code.text): totals not read") }
+      totals.set(code.text, numbers.map { cents($0.text) })
+      last = code.y
+    }
+    guard !totals.keys.isEmpty else { throw StatementError("no totals found") }
+
+    struct Row {
+      var date: String
+      var amount: String
+      var code: String
+      var sums: [String]
+      var account: String?
+      var description: String
+    }
+    var rows: [Row] = []
+    let starts = pieces.filter { $0.x < 50 && halykDate.test($0.text) }
+    for (index, start) in starts.enumerated() {
+      let next = index + 1 < starts.count && starts[index + 1].page == start.page ? starts[index + 1].y : -Double.infinity
+      let line = pieces.filter { $0.page == start.page && abs($0.y - start.y) < 1 }.sorted { $0.x < $1.x }
+      // Wrapped lines are centred: a long shop name starts left of the column (x 99.8), never as far
+      // as the page's footer (x 22.7).
+      let under = pieces.filter { $0.page == start.page && $0.y <= start.y - 1 && $0.y > max(next + 1, start.y - 30) && $0.x > 60 }
+      let numbers = line.filter { $0.x > 200 && halykNumber.test($0.text) }.map(\.text)
+      guard numbers.count == 4 else { throw StatementError("a row nobody reads: \(start.text)") }
+      let description = (line.filter { $0.x > 100 } + under).filter { $0.x < 215 }
+        .sorted { abs($0.y - $1.y) < 1 ? $0.x < $1.x : $0.y > $1.y }.map(\.text).joined(separator: " ")
+      let code = line.first { $0.x > 260 && $0.x < 310 && halykCode.test($0.text) }?.text ?? ""
+      let marker = under.first { $0.x > 480 }.flatMap { halykMarker.match($0.text)?[1] }
+      // A card row moving exactly its own amount in a currency the account has: that sub-account.
+      let moved = cents(numbers[1]) + cents(numbers[2])
+      let account = marker ?? (totals.has(code) && abs(moved) == abs(cents(numbers[0])) && moved != 0 ? code : nil)
+      let parts = start.text.components(separatedBy: ".")
+      rows.append(Row(date: "\(parts[2])-\(parts[1])-\(parts[0])", amount: numbers[0], code: code, sums: Array(numbers[1...]),
+                      account: account, description: JS.trim(Self.spacesAll.replace(description, with: " ", all: true))))
+    }
+
+    // The rows left without a sub-account, a group at a time (fees; payments in one currency): each
+    // group in the one currency that makes every total add up.
+    let open = rows.indices.filter { rows[$0].account == nil }
+    var groups: [String] = []
+    for index in open where !groups.contains(rows[index].code) { groups.append(rows[index].code) }
+    let currencies = totals.keys
+    func adds(_ rows: [Row]) -> Bool {
+      currencies.allSatisfy { currency in
+        let mine = rows.filter { $0.account == currency }
+        return (0..<3).allSatisfy { column in mine.reduce(0) { $0 + cents($1.sums[column]) } == totals[currency]![column] }
+      }
+    }
+    var choice = [Int](repeating: 0, count: groups.count)
+    var found: [Row]?
+    // ponytail: every combination, currencies^groups (3^3 for a trip abroad); fine below ~6 groups.
+    for _ in 0..<Int(pow(Double(currencies.count), Double(groups.count))) {
+      var tried = rows
+      for index in open { tried[index].account = currencies[choice[groups.firstIndex(of: rows[index].code)!]] }
+      if adds(tried) {
+        found = tried
+        break
+      }
+      for place in choice.indices {
+        choice[place] += 1
+        if choice[place] < currencies.count { break }
+        choice[place] = 0
+      }
+    }
+    guard let read = found else {
+      throw StatementError("the rows do not add up to the statement's totals (\(currencies.joined(separator: ", ")))")
+    }
+
+    var header: [String: JSON] = ["statement": .string("halyk"), "from": .string(from), "to": .string(to), "issued": .string(issued)]
+    if let code = language.code { header["language"] = .string(code) }
+    // The statement lists oldest first; rowLines wants a day newest first.
+    var days = OrderedMap<String, [String]>()
+    for row in read {
+      let body = ([row.date.components(separatedBy: "-").reversed().joined(separator: "."), row.amount, row.code] + row.sums + [row.account ?? ""])
+        .joined(separator: "\t") + "\n" + row.description
+      days.set(row.date, [body] + (days[row.date] ?? []))
+    }
+    return [.object(header)] + rowLines(days, app: "Halyk statement", issued: issued, name: Header.name(from: from, to: to, language: language.code))
   }
 }

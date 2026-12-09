@@ -259,3 +259,61 @@ public enum Statements {
     return hit
   }
 }
+
+// MARK: Halyk
+
+extension Statements {
+  /// What a Halyk row's description starts with, in the three languages.
+  static let halykPayment = ["Операция оплаты у коммерсанта", "Merchant payment transaction", "Коммерсанттың төлеу операциясы"]
+  static let halykTransferOut = ["Перевод на другую карту", "Transfer to another card", "Басқа картаға аударым"]
+  static let halykTransferIn = ["Поступление перевода", "Receipt of transfer", "Аударым түсімі"]
+  /// Money between the client's own sub-accounts or accounts, anywhere in the description (lower
+  /// case): a conversion ("Клиент айырбастауды Homebank–те жүзеге асырады"), a debt paid off.
+  static let halykOwn = ["конвертац", "conversion", "айырбаста", "погашение задолженности", "repayment", "берешекті өтеу"]
+  static let halykSymbols = ["KZT": "₸", "USD": "$", "EUR": "€", "RUB": "₽", "CNY": "¥", "GBP": "£", "TRY": "₺"]
+
+  /// A row of a Halyk statement: "06.01.2025\t-5 000,00\tKRW\t0,00\t-3,40\t0,00\tUSD" (date,
+  /// amount, its currency, in, out and fee in the sub-account's currency, the sub-account) and the
+  /// description, "Операция оплаты у коммерсанта BASKIN ROBBINS". What moved is the sub-account's:
+  /// a payment abroad from the dollar one is dollars (its tenge: the month's rate, `halykTenge`).
+  static func halykRow(_ body: String) -> Hit? {
+    let parts = body.components(separatedBy: "\n")
+    let head = parts[0].components(separatedBy: "\t")
+    guard head.count == 7, !head[6].isEmpty else { return nil }
+    let number = { (text: String) in JS.number(text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")) }
+    let description = parts.count > 1 ? parts[1] : ""
+    let spent = -JS.round2(number(head[3]) + number(head[4]) + number(head[5]))
+    let account = head[6]
+    var hit = Hit(amount: spent, currency: halykSymbols[account] ?? account, kzt: account == "KZT" ? spent : nil,
+                  merchant: description, dateOnly: true)
+    let starts = { (words: [String]) in words.first { JS.startsWith(description, $0) } }
+    func moneyIn(_ kind: String) -> Hit {
+      var out = hit
+      out.amount = -spent
+      out.kzt = hit.kzt.map { -$0 }
+      out.kind = kind
+      return out
+    }
+    if let word = starts(halykPayment) {
+      hit.merchant = JS.trim(JS.slice(description, JS.length(word)))
+      return hit
+    }
+    if halykOwn.contains(where: { JS.includes(description.lowercased(), $0) }) {
+      if spent < 0 { return moneyIn("own") }
+      hit.kind = "own"
+      return hit
+    }
+    if starts(halykTransferOut) != nil, spent > 0 {
+      hit.category = "transfers"
+      hit.transfer = true
+      return hit
+    }
+    // A card's monthly fee: nothing moved but the fee.
+    if number(head[3]) == 0, number(head[4]) == 0, number(head[5]) != 0 {
+      hit.category = "fees"
+      return hit
+    }
+    // Money in (a transfer received, anything else coming in); anything else going out is spent.
+    return spent < 0 ? moneyIn("income") : hit
+  }
+}
