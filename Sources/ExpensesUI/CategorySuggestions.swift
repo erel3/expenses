@@ -184,7 +184,7 @@ struct CategorySuggestionsView: View {
     if !chosen.isEmpty { feed.apply(chosen.map { Correction.merchantCategory(merchant: $0.key, value: $0.value) }) }
     examples += page.compactMap { shop in chosen[shop.key].map { (name: shop.name, category: $0) } }
     let passed = page.map(\.key).filter { chosen[$0] == nil }
-    skippedText = skipped.union(passed).subtracting(chosen.keys).sorted().joined(separator: "\n")
+    if !feed.isSample { skippedText = skipped.union(passed).subtracting(chosen.keys).sorted().joined(separator: "\n") }
     start += page.count
   }
 

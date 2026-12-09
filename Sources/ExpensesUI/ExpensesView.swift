@@ -6,8 +6,17 @@ import SwiftUI
 /// devices: a sidebar on the Mac, the floating tab bar at the bottom on the iPhone.
 public struct ExpensesView<Settings: View>: View {
   let feed: Feed
-  let now: Date
-  let calendar: Calendar
+  /// A moment and calendar to show (render tests); nil: the clock's, kept current below.
+  let fixedNow: Date?
+  let fixedCalendar: Calendar?
+  /// The Mac makes the window once and keeps it: what was "now" then must move on at midnight,
+  /// and the calendar with a new time zone (a window opened Nov 30 showed November on Dec 1).
+  @State private var clock = Date.now
+  @State private var zone = Calendar.current
+  var now: Date { fixedNow ?? clock }
+  var calendar: Calendar { fixedCalendar ?? zone }
+  /// A tapped notification's subscription, until the list has it (a launch: before the first read).
+  @State private var opening: String?
   /// The app's own settings rows (import statements, open at login, updates), as Form sections.
   let settings: Settings
   @State private var adding = false
@@ -19,15 +28,15 @@ public struct ExpensesView<Settings: View>: View {
 
   enum Page { case payments, subscriptions, notifications, settings }
 
-  public init(feed: Feed, now: Date = .now, calendar: Calendar = .current, @ViewBuilder settings: () -> Settings) {
+  public init(feed: Feed, now: Date? = nil, calendar: Calendar? = nil, @ViewBuilder settings: () -> Settings) {
     self.init(feed: feed, now: now, calendar: calendar, tab: .payments, settings: settings)
   }
 
-  init(feed: Feed, now: Date, calendar: Calendar, tab: Page, @ViewBuilder settings: () -> Settings) {
+  init(feed: Feed, now: Date?, calendar: Calendar?, tab: Page, @ViewBuilder settings: () -> Settings) {
     self.feed = feed
     _tab = State(initialValue: tab)
-    self.now = now
-    self.calendar = calendar
+    fixedNow = now
+    fixedCalendar = calendar
     self.settings = settings()
   }
 
@@ -95,15 +104,26 @@ public struct ExpensesView<Settings: View>: View {
         }
       }
     }
+    // Every page and sheet closes when the sample starts or ends: one left open on a sample
+    // payment wrote its corrections into the real files after the end.
+    .id(feed.isSample)
     .environment(\.categoryLooks, feed.looks)
     #if canImport(UserNotifications)
     .onAppear {
       SubscriptionNotifier.open = { key in
-        tab = .subscriptions
-        history = feed.subscriptions.first { $0.key == key }
+        opening = key
+        openTapped()
       }
     }
+    .onChange(of: feed.subscriptions.map(\.key)) { openTapped() }
     #endif
+    .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in clock = .now }
+    .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in clock = .now }
+    .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+      zone = .current
+      clock = .now
+    }
+    .onChange(of: scenePhase) { _, phase in if phase == .active { clock = .now } }
     // The last one marked "not a subscription": its tab goes, so does the page.
     .onChange(of: feed.subscriptions.isEmpty) { _, none in if none, tab == .subscriptions { tab = .payments } }
     .onChange(of: feed.wantsAdd, initial: true) { _, wanted in
@@ -116,6 +136,17 @@ public struct ExpensesView<Settings: View>: View {
     #if os(iOS)
     .tabBarMinimizeBehavior(.onScrollDown)
     #endif
+  }
+
+  @Environment(\.scenePhase) private var scenePhase
+
+  /// The tapped subscription's payments, once the list has it; its tab only then (it may not be
+  /// there: none found yet, or the last one marked "not a subscription").
+  private func openTapped() {
+    guard let key = opening, let subscription = feed.subscriptions.first(where: { $0.key == key }) else { return }
+    opening = nil
+    tab = .subscriptions
+    history = subscription
   }
 
   // MARK: Subscriptions

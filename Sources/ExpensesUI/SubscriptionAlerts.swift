@@ -12,10 +12,14 @@ public enum SubscriptionAlerts {
   public struct Seen: Codable, Equatable, Sendable {
     public var value: Double?
     public var missingTold: String?
+    /// The price before a change already told: the change is told once, not again each time the
+    /// price in tenge moves with a rate (a dollar subscription) or the base currency changes.
+    public var was: Double?
 
-    public init(value: Double?, missingTold: String? = nil) {
+    public init(value: Double?, missingTold: String? = nil, was: Double? = nil) {
       self.value = value
       self.missingTold = missingTold
+      self.was = was
     }
   }
 
@@ -43,20 +47,25 @@ public enum SubscriptionAlerts {
   /// remembers, so turning notifications on never floods.
   public static func events(_ subscriptions: [Subscription], seen: [String: Seen]?, today: String)
     -> (alerts: [Alert], seen: [String: Seen]) {
-    var now: [String: Seen] = [:]
+    // Kept for the ones not found this time too: one that drops out for a read (a late bill) and
+    // comes back is no new subscription.
+    var now = seen ?? [:]
     var alerts: [Alert] = []
     for sub in subscriptions {
       let before = seen?[sub.key]
-      var record = Seen(value: sub.value, missingTold: before?.missingTold)
+      var record = Seen(value: sub.value, missingTold: before?.missingTold, was: sub.previous == nil ? nil : before?.was)
       let name = sub.merchant ?? sub.key
       if seen != nil, !sub.isStopped {
         // A subscription the owner just marked one is no news to them.
         if before == nil, sub.confirmed != true {
           alerts.append(Alert(id: "new:" + sub.key, title: "New subscription: \(name)",
                               body: "\(price(sub)) \(sub.cadence), next \(day(sub.next))"))
-        } else if let was = sub.previous, sub.varies != true, let old = before?.value, let value = sub.value, old != value {
+        } else if let was = sub.previous, sub.varies != true, before?.was == nil, let old = before?.value, let value = sub.value,
+                  old != value {
+          // ponytail: a second change while the first is still shown (3 bills) is not told.
           alerts.append(Alert(id: "price:" + sub.key, title: "\(name) changed its price",
                               body: "Now \(Money.text(value)), was \(Money.text(was))"))
+          record.was = was
         }
         if shift(sub.next, by: missingAfter) < today, before?.missingTold != sub.next {
           alerts.append(Alert(id: "missing:" + sub.key, title: "\(name): no charge yet",
@@ -185,6 +194,8 @@ public enum SubscriptionNotifier {
   /// A tapped notification's subscription key, until the window asks for it (a tap may launch
   /// the app before any window is there).
   private static var tapped: String?
+  /// Set by the Mac app: brings its window up (it may be closed when a notification is tapped).
+  public static var bringForward: (() -> Void)?
   /// Set by the window: opens a subscription's payments.
   public static var open: ((String) -> Void)? {
     didSet { if let open, let key = tapped { tapped = nil; open(key) } }
@@ -200,6 +211,7 @@ public enum SubscriptionNotifier {
   static func opened(_ identifier: String) {
     guard let colon = identifier.firstIndex(of: ":") else { return }
     let key = String(identifier[identifier.index(after: colon)...])
+    bringForward?()
     if let open { open(key) } else { tapped = key }
   }
   /// Updates run one after another: reads overlap (file change, timer, wake, Log Payment),
@@ -226,7 +238,11 @@ public enum SubscriptionNotifier {
     let seen = UserDefaults.standard.data(forKey: seenKey)
       .flatMap { try? JSONDecoder().decode([String: SubscriptionAlerts.Seen].self, from: $0) }
     let result = SubscriptionAlerts.events(subscriptions, seen: seen, today: SubscriptionAlerts.today(now))
-    UserDefaults.standard.set(try? JSONEncoder().encode(result.seen), forKey: seenKey)
+    // Nothing found yet stays a first run: a new user's first import of years of statements
+    // remembers what it finds instead of announcing every one as new.
+    if seen != nil || !subscriptions.isEmpty {
+      UserDefaults.standard.set(try? JSONEncoder().encode(result.seen), forKey: seenKey)
+    }
     let delivered = await center.deliveredNotifications().map(\.request.identifier)
     center.removeDeliveredNotifications(withIdentifiers: SubscriptionAlerts.outdated(delivered: delivered, subscriptions, now: now))
     for alert in result.alerts {

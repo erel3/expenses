@@ -3,11 +3,11 @@ import SwiftUI
 
 extension Feed {
   /// What "every <shop> payment" names: the merchant as it recurs ("SPOTIFY", not "Spotify
-  /// P4940B0AF8"), so it covers the next invoice too; nil for a payment with no merchant.
+  /// P4940B0AF8"), so it covers the next invoice too; nil for a payment that has no shop (no
+  /// merchant, a transfer, money in: their page showed Other and "(0)" payments).
   static func shopKey(_ push: Push) -> String? {
-    if let key = push.recurring, !key.isEmpty { return key }
-    guard let merchant = push.merchant, !merchant.isEmpty else { return nil }
-    return merchant.uppercased()
+    guard let key = push.recurring, !key.isEmpty else { return nil }
+    return key
   }
 
   /// A category for this payment only, or for every payment of its shop.
@@ -28,10 +28,11 @@ extension Feed {
     history(of: key).count { $0.handCategory == true && ($0.id == nil || $0.id != push?.id) }
   }
 
-  /// The payment as the latest read has it (a correction reads everything again).
+  /// The payment as the latest read has it (a correction reads everything again), also when a
+  /// statement row took its place (its id among the row's aliases): looked up, not searched.
   func current(_ push: Push) -> Push {
     guard let id = push.id else { return push }
-    return pushes.first { $0.id == id } ?? push
+    return payment(madeFrom: id) ?? push
   }
 
   /// The category most of a shop's payments show: its rule's, as a payment's own may differ.
@@ -271,7 +272,7 @@ struct ShopView: View {
   private var handSet: Int { feed.handSet(at: key) }
 
   var body: some View {
-    let payments = feed.history(of: key)
+    let payments = feed.payments(of: key)
     let name = payments.first?.merchant ?? key
     let dates = payments.compactMap(\.date)
     let day = Date.FormatStyle(timeZone: calendar.timeZone).day().month(.abbreviated).year()

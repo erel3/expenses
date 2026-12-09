@@ -72,6 +72,7 @@ struct CategoryView: View {
   let calendar: Calendar
   @State private var editing: ExpenseCategory?
   @State private var suggesting = false
+  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     let byMonth = feed.categoryMonths(name, calendar: calendar)
@@ -146,6 +147,9 @@ struct CategoryView: View {
     }
     .sheet(item: $editing) { CategoryEditor(category: $0, feed: feed) }
     .sheet(isPresented: $suggesting) { CategorySuggestionsView(feed: feed) }
+    // Renamed, merged or deleted: the page of a name that is gone closes (it stood empty, and
+    // Edit made the old name again).
+    .onChange(of: feed.categories) { _, names in if !names.contains(name) { dismiss() } }
   }
 
   /// "+12% vs month before", nil when the month before had nothing to compare with.
@@ -193,6 +197,8 @@ struct CategoryEditor: View {
         } footer: {
           if newName == "other" {
             Text("Other is there already: pick it in a payment's or shop's category list.").foregroundStyle(.orange)
+          } else if merges, category == nil {
+            Text("“\(newName)” is there already: pick it in a payment's or shop's category list.").foregroundStyle(.orange)
           } else if merges {
             Text("“\(newName)” exists: its payments and this one's become one category.").foregroundStyle(.orange)
           }
@@ -277,7 +283,8 @@ struct CategoryEditor: View {
             feed.apply(changes)
             dismiss()
           }
-          .disabled(newName.isEmpty || newName == "other" || !feed.canCorrect)
+          // A new one with a name that exists has nothing to merge: there is nothing to save.
+          .disabled(newName.isEmpty || newName == "other" || !feed.canCorrect || (category == nil && merges))
         }
       }
     }

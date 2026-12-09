@@ -55,7 +55,14 @@ public extension Reparse {
       if said != true, !(regular && (steady || usage)) { continue }
       // A monthly, quarterly or yearly bill comes on the same day of the month (10.11 -> 10.12).
       let months = [1, 2, 3, 6, 12].first { close(gap, Double($0) * 30.44, 0.15) }
-      let next = months.map { JSTime.shiftMonth(last.day, $0) } ?? JSTime.shiftDay(last.day, Int(JS.round(gap)))
+      var next = months.map { JSTime.shiftMonth(last.day, $0) } ?? JSTime.shiftDay(last.day, Int(JS.round(gap)))
+      // Billed on the 31st, charged on Feb 28 as the month ends: next is Mar 31, not Mar 28.
+      let usualDay = recent.suffix(3).map { JS.number(JS.slice($0.day, 8, 10)) }.max() ?? 0
+      if let months, usualDay > JS.number(JS.slice(last.day, 8, 10)), JS.slice(JSTime.shiftDay(last.day, 1), 8, 10) == "01" {
+        let first = JSTime.shiftMonth(JS.slice(last.day, 0, 8) + "01", months)
+        let lastDay = JS.number(JS.slice(JSTime.shiftDay(JSTime.shiftMonth(first, 1), -1), 8, 10))
+        next = JS.slice(first, 0, 8) + String(format: "%02d", Int(min(usualDay, lastDay)))
+      }
       if JS.less(JSTime.shiftDay(last.day, 365), today) { continue }
       let previous = run < recent.count && run <= 3 && steady ? recent[recent.count - 1 - run] : nil
       out.append(Subscription(

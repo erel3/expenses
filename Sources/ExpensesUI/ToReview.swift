@@ -11,7 +11,13 @@ struct ToReview: View {
   let now: Date
   let calendar: Calendar
   /// When ✕ was pressed last (seconds since 1970; 0: never). Per device.
-  @AppStorage("reviewedShopsUntil") private var reviewedUntil: Double = 0
+  @AppStorage("reviewedShopsUntil") private var storedUntil: Double = 0
+  /// The sample's own, in memory: done with its shops must not hide the real ones after it.
+  @State private var sampleUntil: Double = 0
+  private var reviewedUntil: Double {
+    get { feed.isSample ? sampleUntil : storedUntil }
+    nonmutating set { if feed.isSample { sampleUntil = newValue } else { storedUntil = newValue } }
+  }
   @State private var sorting = false
 
   var body: some View {
@@ -73,9 +79,7 @@ struct ToReview: View {
       Label("Is this your own card or account?" + (left > 1 ? " (1 of \(left))" : ""), systemImage: "creditcard")
       let transfers = question.count == 1 ? "1 transfer" : "\(question.count) transfers"
       // The transfers themselves, before answering for them.
-      NavigationLink {
-        OwnCardTransfers(feed: feed, question: question, now: now, calendar: calendar)
-      } label: {
+      NavigationLink(value: Route.ownCard(question)) {
         Text("\(question.details): \(transfers), \(Money.text(question.value)). Counted as spending until you answer.")
           .font(.caption)
           .foregroundStyle(.secondary)

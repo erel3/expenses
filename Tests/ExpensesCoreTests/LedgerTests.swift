@@ -153,6 +153,16 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(subs.first?.monthly, 1999)
   }
 
+  /// Billed on the 31st: charged Feb 28 as February ends, next is Mar 31 (2026-12-09 review).
+  func testAMonthEndBillKeepsItsDay() throws {
+    let parser = Parser()
+    let lines = ["2026-11-30", "2026-12-31", "2027-01-31", "2027-02-28"].map { day in
+      #"{"time":"\#(day)T12:00:00+05:00","app":"Kaspi.kz","title":"Kaspi Gold","subtitle":"","body":"Покупка: 1 999 ₸\nMUSIC PLUS\nДоступно: 1 ₸"}"#
+    }
+    _ = parser.reparse(lines.joined(separator: "\n"))
+    XCTAssertEqual(parser.subscriptions(now: try Date("2027-03-01T12:00:00+05:00", strategy: .iso8601)).first?.next, "2027-03-31")
+  }
+
   func testCorrectionsWriteWhatParseJSReads() {
     let line = Correction.notOwn(value: "*0001").line(at: Date(timeIntervalSince1970: 0))
     XCTAssertTrue(line.contains(#""edit":"not-own""#) && line.contains(#""value":"*0001""#), line)

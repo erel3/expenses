@@ -48,15 +48,20 @@ struct PaymentsTab: View {
         .onChange(of: query) { allShops = false }
         .navigationTitle("Spending")
         .routes(feed: feed, now: now, calendar: calendar)
+        // Midnight into a new month: the month shown moves with it when it was the current one.
+        .onChange(of: Month(now, calendar: calendar)) { old, new in if month == old { month = new } }
         .toolbar {
-          if let add = feed.add {
+          if feed.add != nil {
             ToolbarItem(placement: .primaryAction) {
               Button { adding = true } label: { Label("Add Expense", systemImage: "plus") }
-                .keyboardShortcut("n")
-                .sheet(isPresented: $adding) { AddExpenseView(categories: feed.categories, save: add) }
             }
           }
         }
+    }
+    // On the stack, not its root's toolbar: asked for (⌘N, a shortcut) while a page is open, it
+    // opened only after going back.
+    .sheet(isPresented: $adding) {
+      if let add = feed.add { AddExpenseView(categories: feed.categories, save: add) }
     }
   }
 
@@ -67,8 +72,8 @@ struct PaymentsTab: View {
     let monthPushes = feed.pushes(in: month, calendar: calendar)
     let inMonth = Ledger.payments(monthPushes)
     let totals = Ledger.byCategory(inMonth)
-    let hiddenInMonth = Ledger.payments(monthPushes, includingHidden: true)
-      .filter(\.isHidden)
+    // Greyed rows too (salary, own moves): hidden, they had no way back.
+    let hiddenInMonth = monthPushes.filter { $0.amount != nil && $0.isHidden }
     // Salary, own moves: in the list, greyed, out of every total (owner: "shown in whole list").
     let greyed = Ledger.notSpending(monthPushes)
     // A category the month no longer has (its last payment moved to another) is no filter: the

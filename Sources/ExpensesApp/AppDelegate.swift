@@ -21,12 +21,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       self?.window?.performClose(nil)
       return nil
     }
+    // A tapped subscription notification opens the window, also when started at login.
+    SubscriptionNotifier.bringForward = { [weak self] in self?.showWindow() }
     monitor.start()
     #if !APPSTORE
     Updater.shared.start()
     #endif
     // Started at login: stay in the background for the widget. Started by hand: show the window.
     if SMAppService.mainApp.status != .enabled { showWindow() }
+  }
+
+  @objc func addExpense(_ sender: Any?) {
+    showWindow()
+    monitor.feed.wantsAdd = true
   }
 
   /// Opening the already running app from Finder, Spotlight or the Dock lands here.
@@ -93,8 +100,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
     let editItem = NSMenuItem()
     editItem.submenu = edit
+    // ⌘N from any page (a toolbar button's shortcut works only while its page shows).
+    let file = NSMenu(title: "File")
+    file.addItem(withTitle: "Add Expense…", action: #selector(AppDelegate.addExpense(_:)), keyEquivalent: "n")
+    let fileItem = NSMenuItem()
+    fileItem.submenu = file
     let menu = NSMenu()
     menu.addItem(root)
+    menu.addItem(fileItem)
     menu.addItem(editItem)
     return menu
   }

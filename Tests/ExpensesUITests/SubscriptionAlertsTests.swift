@@ -27,6 +27,12 @@ final class SubscriptionAlertsTests: XCTestCase {
     XCTAssertEqual(changed.alerts.map(\.body), ["Now 2 499 ₸, was 1 999 ₸"])
     let again = SubscriptionAlerts.events([Self.sub("MUSIC", value: 2499, previous: 1999, next: "2026-12-15")], seen: changed.seen, today: "2026-12-08")
     XCTAssertEqual(again.alerts, [], "told once")
+    let rateMoved = SubscriptionAlerts.events([Self.sub("MUSIC", value: 2550, previous: 1999, next: "2026-12-15")], seen: again.seen,
+                                              today: "2026-12-09")
+    XCTAssertEqual(rateMoved.alerts, [], "the same change, its tenge moved with a rate: not told again")
+    let gone = SubscriptionAlerts.events([], seen: rateMoved.seen, today: "2026-12-10")
+    XCTAssertEqual(SubscriptionAlerts.events([Self.sub("MUSIC", value: 2550, previous: 1999, next: "2026-12-15")], seen: gone.seen,
+                                             today: "2026-12-11").alerts, [], "out for a read and back: no news")
     let usage = SubscriptionAlerts.events([Self.sub("CLOUD", value: 60000, next: "2026-12-15", varies: true)],
                                           seen: ["CLOUD": .init(value: 50000)], today: "2026-12-07")
     XCTAssertEqual(usage.alerts, [], "priced by use: no price to change")

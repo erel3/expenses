@@ -9,6 +9,9 @@ enum Route: Hashable {
   case payment(Push, fromShop: Bool = false)
   case shop(String)
   case category(String, Month)
+  /// The transfers one own-card question is about: that card's, whatever the questions' order
+  /// becomes (a link made from "the first question" swapped cards under the open page).
+  case ownCard(OwnQuestion)
 }
 
 extension View {
@@ -22,6 +25,8 @@ extension View {
         ShopView(feed: feed, key: key, now: now, calendar: calendar)
       case let .category(name, month):
         CategoryView(feed: feed, name: name, month: month, now: now, calendar: calendar)
+      case let .ownCard(question):
+        OwnCardTransfers(feed: feed, question: question, now: now, calendar: calendar)
       }
     }
   }

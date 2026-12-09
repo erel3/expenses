@@ -105,6 +105,19 @@ public final class Feed {
   public var paymentCount: Int { overview().paymentCount }
   /// A shop's counted payments, newest first (`Ledger.history`).
   public func history(of key: String) -> [Push] { overview().shops[key] ?? [] }
+  /// A shop's payments, or every shop's a merchant rule covers ("GLOVO" covers "GLOVO GLOVO AL…",
+  /// "Arbuz.kz" its upper-case key, up to a word's end as the parser matches): a rule's page was
+  /// empty when no shop had exactly its name.
+  public func payments(of key: String) -> [Push] {
+    let exact = history(of: key)
+    if !exact.isEmpty { return exact }
+    let rule = key.uppercased()
+    let isWord = { (character: Character?) in character.map { $0.isLetter || $0.isNumber } ?? false }
+    let covered = overview().shops.filter { shop, _ in
+      shop.hasPrefix(rule) && !(isWord(rule.last) && isWord(shop.dropFirst(rule.count).first))
+    }
+    return Ledger.newestFirst(covered.values.flatMap { $0 })
+  }
   public var ownQuestions: [OwnQuestion] { overview().ownQuestions }
   /// What no rule took and nobody looked at, newest first: the Notifications badge and the
   /// tab's first section. Kept until the notifications or what became of them change.
