@@ -116,3 +116,24 @@ public struct ImportReport: Sendable {
 
   public var text: String { lines.joined(separator: "\n") }
 }
+
+/// Statements shared to the iPhone's Share extension wait in the App Group until the app comes up
+/// and imports them (an extension cannot open its app, nor should it write the iCloud files).
+public enum StatementInbox {
+  static var folder: URL { Store.directory.appending(path: "Inbox") }
+
+  /// A copy of `pdf` (the sharing app's file goes away), under a name of its own.
+  public static func put(_ pdf: URL) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: pdf, to: folder.appending(path: "\(UUID().uuidString).pdf"))
+  }
+
+  public static func waiting() -> [URL] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+    return names.filter { $0.hasSuffix(".pdf") }.sorted().map { folder.appending(path: $0) }
+  }
+
+  public static func clear(_ pdfs: [URL]) {
+    for pdf in pdfs { try? FileManager.default.removeItem(at: pdf) }
+  }
+}

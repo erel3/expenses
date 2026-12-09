@@ -27,6 +27,8 @@ struct RootView: View {
   @State private var notifies = SubscriptionNotifier.enabled
   /// The setup opens by itself once per launch while no notification was saved yet.
   @State private var offeredSetup = false
+  /// Statements shared to the Share extension, being imported.
+  @State private var takingInbox = false
 
   var body: some View {
     ExpensesView(feed: model.feed) {
@@ -40,7 +42,7 @@ struct RootView: View {
       } header: {
         Text("Statements")
       } footer: {
-        Text("Kaspi Gold or Freedom Deposit Card statements, PDF in any language.")
+        Text("Kaspi Gold or Freedom statements, PDF in any language. Or share one from the bank's app to Expenses.")
       }
       Section {
         Toggle("Notify About Subscriptions", isOn: Binding(get: { notifies }, set: {
@@ -70,7 +72,27 @@ struct RootView: View {
     }
     .refreshable { await model.refresh() }
     // The Add Expense control asked (Control Center, Lock Screen, Action button).
-    .onAppear { if AddRequest.take() { model.feed.wantsAdd = true } }
-    .onChange(of: phase) { _, now in if now == .active, AddRequest.take() { model.feed.wantsAdd = true } }
+    .onAppear {
+      if AddRequest.take() { model.feed.wantsAdd = true }
+      takeInbox()
+    }
+    .onChange(of: phase) { _, now in
+      guard now == .active else { return }
+      if AddRequest.take() { model.feed.wantsAdd = true }
+      takeInbox()
+    }
+  }
+
+  /// Statements the Share extension took: imported, then gone from the inbox (the report says
+  /// what came of each; the bank's app keeps its own copy).
+  private func takeInbox() {
+    let pdfs = StatementInbox.waiting()
+    guard !pdfs.isEmpty, !takingInbox else { return }
+    takingInbox = true
+    Task {
+      imported = await model.importStatements(pdfs)
+      StatementInbox.clear(pdfs)
+      takingInbox = false
+    }
   }
 }

@@ -63,6 +63,8 @@ final class PhoneModel {
   /// Kaspi Gold statements picked in Files or shared from another app, into the container.
   /// Then reads, and adds what the merge did.
   func importStatements(_ pdfs: [URL]) async -> ImportReport {
+    // Shared in before the first read found the container (the Share extension's inbox at launch).
+    if folder == nil { folder = await Task.detached { ICloud.documents }.value }
     guard let folder else { return ImportReport(lines: ["Turn on iCloud Drive for Expenses first"], imported: 0, total: pdfs.count) }
     var imported = 0
     let reports = pdfs.map { pdf in

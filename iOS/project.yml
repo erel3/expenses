@@ -73,6 +73,39 @@ targets:
       - package: Expenses
         product: ExpensesStore
       - target: ExpensesPhoneWidget
+      - target: ExpensesPhoneShare
+  # "Expenses" in the share sheet for a statement PDF: read there, imported when the app opens.
+  ExpensesPhoneShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: ../App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Expenses
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $file,
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf").@count >= 1).@count >= 1
+    entitlements:
+      path: Share/Share.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.akim.expenses]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.akim.expenses.share
+        PRODUCT_NAME: ExpensesShare
+    dependencies:
+      - package: Expenses
+        product: ExpensesCore
   ExpensesPhoneWidget:
     type: app-extension
     platform: iOS
