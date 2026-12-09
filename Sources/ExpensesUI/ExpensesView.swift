@@ -36,9 +36,13 @@ public struct ExpensesView<Settings: View>: View {
       Tab("Spending", systemImage: "chart.pie", value: Page.payments) {
         PaymentsTab(feed: feed, now: now, calendar: calendar, adding: $adding) { tab = .settings }
       }
-      Tab("Subscriptions", systemImage: "repeat", value: Page.subscriptions) {
-        NavigationStack {
-          subscriptionsList.navigationTitle("Subscriptions").problemBanner(feed).routes(feed: feed, now: now, calendar: calendar)
+      // Only once a renewal was found (owner 2026-12-09: most people have none; "subscriptions" the
+      // category is another thing, on Spending).
+      if !feed.subscriptions.isEmpty {
+        Tab("Subscriptions", systemImage: "repeat", value: Page.subscriptions) {
+          NavigationStack {
+            subscriptionsList.navigationTitle("Subscriptions").problemBanner(feed).routes(feed: feed, now: now, calendar: calendar)
+          }
         }
       }
       // Every captured notification, by app, and what became of it; the count is what no rule took.
@@ -100,6 +104,8 @@ public struct ExpensesView<Settings: View>: View {
       }
     }
     #endif
+    // The last one marked "not a subscription": its tab goes, so does the page.
+    .onChange(of: feed.subscriptions.isEmpty) { _, none in if none, tab == .subscriptions { tab = .payments } }
     .onChange(of: feed.wantsAdd, initial: true) { _, wanted in
       guard wanted, feed.add != nil else { return }
       feed.wantsAdd = false
@@ -130,11 +136,6 @@ public struct ExpensesView<Settings: View>: View {
           }
         }
         .listRowSeparator(.hidden)
-      }
-      if feed.subscriptions.isEmpty {
-        ContentUnavailableView("No subscriptions", systemImage: "repeat",
-                               description: Text("Merchants charged on a regular interval show here."))
-          .listRowSeparator(.hidden)
       }
       if !active.isEmpty {
         Section("Coming next") { ForEach(active, id: \.key) { subscriptionRow($0) } }
